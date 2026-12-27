@@ -3,11 +3,21 @@ mod ffmpeg;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .manage(ffmpeg::ExportManager::default())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![])
+        .invoke_handler(tauri::generate_handler![
+            ffmpeg::inspect_video,
+            ffmpeg::inspect_videos,
+            ffmpeg::inspect_audio,
+            ffmpeg::inspect_audios,
+            ffmpeg::scan_media_folder,
+            ffmpeg::detect_encoder,
+            ffmpeg::export_video,
+            ffmpeg::cancel_export,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

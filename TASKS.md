@@ -21,17 +21,17 @@ Live checklist updated at the end of every phase.
 ---
 
 ## Phase 2 — Rust Video Engine (`src-tauri/src/ffmpeg.rs`)
-- [ ] Implement `ffprobe` sidecar inspection (exact durations, resolution, validation)
-- [ ] Implement lightweight thumbnail generation into temp cache
-- [ ] Implement auto GPU encoder detection (`h264_nvenc`, `h264_qsv`, `h264_amf`, fallback `libx264 -preset veryfast`)
-- [ ] Implement clip normalization pipeline (`scale` + `pad`, `fps=30`, `setsar=1`, `format=yuv420p`, strip audio)
-- [ ] Implement transitions (`xfade`: fade, fadeblack, slideleft, none) and video loop/cut modes
-- [ ] Implement clean audio chaining (`acrossfade` 2s, optional `loudnorm`, 3s fade-out when cutting)
-- [ ] Write filter graph to temp file and invoke `-filter_complex_script` (avoid Windows CLI limit)
-- [ ] Parse `-progress pipe:1`, emit Tauri progress/ETA events, and support clean child-process cancellation
-- [ ] Implement YouTube chapters `.txt` generator next to output file
-- [ ] Clean up temp files on completion, error, or cancellation
-- [ ] Register Tauri commands in `src-tauri/src/lib.rs` and verify with tests / `cargo check`
+- [x] Implement `ffprobe` sidecar inspection (exact durations, resolution, validation)
+- [x] Implement lightweight thumbnail generation into temp cache
+- [x] Implement auto GPU encoder detection (`h264_nvenc`, `h264_qsv`, `h264_amf`, fallback `libx264 -preset veryfast`)
+- [x] Implement clip normalization pipeline (`scale` + `pad`, `fps=30`, `setsar=1`, `format=yuv420p`, strip audio)
+- [x] Implement transitions (`xfade`: fade, fadeblack, slideleft, none) and video loop/cut modes
+- [x] Implement clean audio chaining (`acrossfade` 2s, optional `loudnorm`, 3s fade-out when cutting)
+- [x] Write filter graph to temp file and invoke `-/filter_complex` (FFmpeg 7+/9+ replacement for `-filter_complex_script`, avoids Windows CLI limit)
+- [x] Parse `-progress pipe:1`, emit Tauri progress/ETA events, and support clean child-process cancellation
+- [x] Implement YouTube chapters `.txt` generator next to output file
+- [x] Clean up temp files on completion, error, or cancellation
+- [x] Register Tauri commands in `src-tauri/src/lib.rs` and verify with tests / `cargo check`
 
 ---
 

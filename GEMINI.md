@@ -115,7 +115,7 @@ Update these exact files:
 - Always probe encoders before use (`h264_nvenc`, `h264_qsv`, `h264_amf`, falling back to `libx264 -preset veryfast`).
 - Always normalize video clips before `xfade`: `scale` (preserve aspect ratio) + black `pad` to target size, `fps=30`, `setsar=1`, `format=yuv420p`, and strip original clip audio.
 - Chain music tracks with `acrossfade` (2s), apply `loudnorm` if enabled, and add a 3s fade-out when trimming music at video end.
-- Write complex filter graphs to a temp file and pass `-filter_complex_script` to avoid Windows CLI length limits.
+- Write complex filter graphs to a temp file and pass `-/filter_complex <file>` (FFmpeg 7+/9+ replacement for the removed `-filter_complex_script`) to avoid Windows CLI length limits.
 - Parse `-progress pipe:1` (or `stderr`) and emit Tauri events for real progress (%) and ETA.
 - Store active child process handle cleanly so cancellation kills FFmpeg immediately without leaving orphaned processes.
 - Always clean up temporary filter scripts and scratch files on completion, error, or cancel.
