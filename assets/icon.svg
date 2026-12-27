@@ -1,0 +1,35 @@
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="cf-bg" x1="0" y1="0" x2="1024" y2="1024" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E1B4B" />
+      <stop offset="100%" stop-color="#312E81" />
+    </linearGradient>
+    <linearGradient id="cf-left" x1="150" y1="240" x2="620" y2="760" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8" />
+      <stop offset="100%" stop-color="#6366F1" />
+    </linearGradient>
+    <linearGradient id="cf-right" x1="404" y1="264" x2="874" y2="784" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F472B6" />
+      <stop offset="100%" stop-color="#FB923C" />
+    </linearGradient>
+    <clipPath id="cf-clip-left">
+      <rect x="150" y="230" width="460" height="440" rx="108" />
+    </clipPath>
+    <clipPath id="cf-clip-right">
+      <rect x="414" y="354" width="460" height="440" rx="108" />
+    </clipPath>
+  </defs>
+
+  <rect width="1024" height="1024" rx="224" fill="url(#cf-bg)" />
+
+  <rect x="150" y="230" width="460" height="440" rx="108" fill="url(#cf-left)" />
+  <rect x="414" y="354" width="460" height="440" rx="108" fill="url(#cf-right)" />
+
+  <g clip-path="url(#cf-clip-left)">
+    <rect x="414" y="354" width="460" height="440" rx="108" fill="#FFFFFF" fill-opacity="0.92" />
+  </g>
+
+  <g clip-path="url(#cf-clip-right)">
+    <rect x="150" y="230" width="460" height="440" rx="108" fill="#FFFFFF" fill-opacity="0.22" />
+  </g>
+</svg>

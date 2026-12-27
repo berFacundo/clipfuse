@@ -1,0 +1,62 @@
+# ClipFuse — Project Tasks (`TASKS.md`)
+
+Live checklist updated at the end of every phase.
+
+---
+
+## Phase 1 — Scaffold, Icon, FFmpeg Sidecars & Repository
+- [x] Initialize Tauri v2 + React + TypeScript + Vite + Tailwind CSS project
+- [x] Install frontend deps (`lucide-react`, `@dnd-kit/core`, `@dnd-kit/sortable`, Tauri plugins)
+- [x] Create centralized `APP_NAME` (`src/constants/app.ts`) and reusable `<AppLogo />` component
+- [x] Create vector icon (`assets/icon.svg`) and render 1024×1024 PNG (`scripts/render-icon.mjs`)
+- [x] Generate platform icons in `src-tauri/icons/` via `npx tauri icon`
+- [x] Create `scripts/setup-ffmpeg.ps1` and reference it in `package.json` (`setup:ffmpeg`)
+- [x] Run `scripts/setup-ffmpeg.ps1` and verify `ffmpeg`/`ffprobe` sidecars with `-version`
+- [x] Configure `src-tauri/tauri.conf.json` (`externalBin`, `assetProtocol`, window defaults) and `src-tauri/capabilities/default.json`
+- [x] Verify clean frontend build (`npm run build`) and Rust MSVC build (`cargo build`)
+- [x] Create `.gitignore` (excluding `src-tauri/binaries/*.exe`, `target/`, `node_modules/`, `dist/`)
+- [x] Create `GEMINI.md`, `TASKS.md`, `README.md`, and `LICENSE` (MIT)
+- [x] Initialize Git, commit Phase 1 (Conventional Commits), create public GitHub repo `clipfuse`, and push
+
+---
+
+## Phase 2 — Rust Video Engine (`src-tauri/src/ffmpeg.rs`)
+- [ ] Implement `ffprobe` sidecar inspection (exact durations, resolution, validation)
+- [ ] Implement lightweight thumbnail generation into temp cache
+- [ ] Implement auto GPU encoder detection (`h264_nvenc`, `h264_qsv`, `h264_amf`, fallback `libx264 -preset veryfast`)
+- [ ] Implement clip normalization pipeline (`scale` + `pad`, `fps=30`, `setsar=1`, `format=yuv420p`, strip audio)
+- [ ] Implement transitions (`xfade`: fade, fadeblack, slideleft, none) and video loop/cut modes
+- [ ] Implement clean audio chaining (`acrossfade` 2s, optional `loudnorm`, 3s fade-out when cutting)
+- [ ] Write filter graph to temp file and invoke `-filter_complex_script` (avoid Windows CLI limit)
+- [ ] Parse `-progress pipe:1`, emit Tauri progress/ETA events, and support clean child-process cancellation
+- [ ] Implement YouTube chapters `.txt` generator next to output file
+- [ ] Clean up temp files on completion, error, or cancellation
+- [ ] Register Tauri commands in `src-tauri/src/lib.rs` and verify with tests / `cargo check`
+
+---
+
+## Phase 3 — Frontend UI & UX (100% Spanish, Zero Jargon)
+- [ ] Build 3-column single-screen layout (`Videos` | `Música` | `Opciones`)
+- [ ] Implement Videos panel (drag-and-drop, add files/folder, thumbnails, duration, reorder, shuffle, delete, total duration)
+- [ ] Implement Music panel (drag-and-drop, add songs, index, duration, reorder, delete, total duration)
+- [ ] Implement Settings & Export sidebar (duration comparison, loop/cut mode, transitions, `0.5s`/`1s`/`1.5s`, quality, toggles, **"Exportar video"**)
+- [ ] Implement `localStorage` persistence with smart defaults
+- [ ] Implement WCAG AA contrast, light theme (+ optional dark mode toggle), font ≥ 14px, buttons ≥ 40–44px
+- [ ] Implement loading states, disabled button messaging, export progress modal with ETA + red **"Cancelar"**, and completion screen with **"Abrir carpeta del video"**
+
+---
+
+## Phase 4 — Integration, Edge Cases & Verification
+- [ ] Wire all React actions and drag-and-drop lists to Tauri commands & events
+- [ ] Test single video + single track
+- [ ] Test multiple clips (including looping mode and cut-with-fade mode)
+- [ ] Test mid-render cancellation (confirm FFmpeg terminates and temp files are removed)
+- [ ] Test YouTube chapters `.txt` formatting and output folder opener
+- [ ] Verify clean standalone Windows build (`npm run tauri build`)
+
+---
+
+## Phase 5 — Final Docs & Release Polish
+- [ ] Finalize `README.md` with updated instructions and screenshots
+- [ ] Review and update `GEMINI.md` and `TASKS.md`
+- [ ] Commit and push final changes to GitHub
