@@ -58,6 +58,7 @@ Live checklist updated at the end of every phase.
 ---
 
 ## Phase 5 — Final Docs & Release Polish
-- [ ] Finalize `README.md` with updated instructions and screenshots
-- [ ] Review and update `GEMINI.md` and `TASKS.md`
-- [ ] Commit and push final changes to GitHub
+- [x] Finalize `README.md` with badges, dev/build instructions, `-/filter_complex` & GPU fallback notes, and screenshot placeholders
+- [x] Review and update `GEMINI.md` and `TASKS.md` (12 passing tests, exact bundle paths/sizes, `com.clipfuse.app` note)
+- [x] Commit and push final changes to GitHub
+- [x] Publish GitHub Release `v0.1.0` with `ClipFuse_0.1.0_x64-setup.exe`
