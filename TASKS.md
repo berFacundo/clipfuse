@@ -36,13 +36,13 @@ Live checklist updated at the end of every phase.
 ---
 
 ## Phase 3 — Frontend UI & UX (100% Spanish, Zero Jargon)
-- [ ] Build 3-column single-screen layout (`Videos` | `Música` | `Opciones`)
-- [ ] Implement Videos panel (drag-and-drop, add files/folder, thumbnails, duration, reorder, shuffle, delete, total duration)
-- [ ] Implement Music panel (drag-and-drop, add songs, index, duration, reorder, delete, total duration)
-- [ ] Implement Settings & Export sidebar (duration comparison, loop/cut mode, transitions, `0.5s`/`1s`/`1.5s`, quality, toggles, **"Exportar video"**)
-- [ ] Implement `localStorage` persistence with smart defaults
-- [ ] Implement WCAG AA contrast, light theme (+ optional dark mode toggle), font ≥ 14px, buttons ≥ 40–44px
-- [ ] Implement loading states, disabled button messaging, export progress modal with ETA + red **"Cancelar"**, and completion screen with **"Abrir carpeta del video"**
+- [x] Build 3-column single-screen layout (`Videos` | `Música` | `Opciones`)
+- [x] Implement Videos panel (drag-and-drop, add files/folder, thumbnails, duration, reorder, shuffle, delete, total duration)
+- [x] Implement Music panel (drag-and-drop, add songs, index, duration, reorder, delete, total duration)
+- [x] Implement Settings & Export sidebar (duration comparison, loop/cut mode, transitions, `0.5s`/`1s`/`1.5s`, quality, toggles, **"Exportar video"**)
+- [x] Implement `localStorage` persistence with smart defaults
+- [x] Implement WCAG AA contrast, light theme (+ optional dark mode toggle), font ≥ 14px, buttons ≥ 40–44px
+- [x] Implement loading states, disabled button messaging, export progress modal with ETA + red **"Cancelar"**, and completion screen with **"Abrir carpeta del video"**
 
 ---
 
