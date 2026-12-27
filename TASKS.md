@@ -47,12 +47,13 @@ Live checklist updated at the end of every phase.
 ---
 
 ## Phase 4 — Integration, Edge Cases & Verification
-- [ ] Wire all React actions and drag-and-drop lists to Tauri commands & events
-- [ ] Test single video + single track
-- [ ] Test multiple clips (including looping mode and cut-with-fade mode)
-- [ ] Test mid-render cancellation (confirm FFmpeg terminates and temp files are removed)
-- [ ] Test YouTube chapters `.txt` formatting and output folder opener
-- [ ] Verify clean standalone Windows build (`npm run tauri build`)
+- [x] Wire all React actions and drag-and-drop lists to Tauri commands & events (`plugin-dialog`, `plugin-opener`, `onDragDropEvent`, `convertFileSrc`)
+- [x] Test single video + single track (`LoopVideos` & `CutMusic` + chapters `.txt`)
+- [x] Test multiple clips (including looping mode, cut-with-fade mode, and mixed aspect ratios/FPS with embedded clip audio stripped)
+- [x] Test mid-render cancellation (confirm FFmpeg terminates, partial `.mp4` deleted, temp files cleaned up, no `.txt` written)
+- [x] Test missing/corrupt file handling (friendly Spanish errors, zero technical jargon) and YouTube chapters `.txt` formatting
+- [x] Diagnose GPU encoder probe (`GTX 980` driver `560.94` / NVENC API `12.2` vs FFmpeg 9.1 requiring `13.1` / driver `610.00+`) and verify safe `libx264` fallback
+- [x] Verify clean standalone Windows build (`npx tauri build` → `clipfuse.exe`, MSI & NSIS installers with bundled FFmpeg sidecars)
 
 ---
 

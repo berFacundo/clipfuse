@@ -13,6 +13,7 @@ pub fn run() {
             ffmpeg::inspect_videos,
             ffmpeg::inspect_audio,
             ffmpeg::inspect_audios,
+            ffmpeg::resolve_dropped_paths,
             ffmpeg::scan_media_folder,
             ffmpeg::detect_encoder,
             ffmpeg::export_video,

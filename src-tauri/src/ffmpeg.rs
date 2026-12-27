@@ -55,6 +55,28 @@ pub struct MediaInfo {
     pub thumbnail_path: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InspectError {
+    pub path: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchInspectResult {
+    pub items: Vec<MediaInfo>,
+    pub errors: Vec<InspectError>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DroppedMediaPaths {
+    pub video_paths: Vec<String>,
+    pub audio_paths: Vec<String>,
+    pub unsupported_count: usize,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum DurationMode {
@@ -383,25 +405,31 @@ fn thumbnail_cache_path(video_path: &Path) -> Result<PathBuf, String> {
 
 async fn run_ffprobe_json(path: &str, entries: &str) -> Result<FfprobeOutput, String> {
     let ffprobe = resolve_sidecar_path("ffprobe")?;
+    let name = file_name_from_path(Path::new(path));
     let output = new_command(&ffprobe)
         .args(["-v", "error", "-show_entries", entries, "-of", "json", path])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .output()
         .await
-        .map_err(|e| format!("No se pudo iniciar la lectura del archivo: {e}"))?;
+        .map_err(|_| format!("No se pudo abrir el archivo \"{name}\"."))?;
 
     if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        return Err(if stderr.is_empty() {
-            format!("El archivo no es válido o no se pudo leer: {path}")
-        } else {
-            format!("No se pudo leer '{path}': {stderr}")
-        });
+        #[cfg(debug_assertions)]
+        {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            eprintln!("[clipfuse] inspect error for '{path}': {}", stderr.trim());
+        }
+        return Err(format!(
+            "No se pudo abrir \"{name}\". Es posible que el archivo esté dañado o no sea compatible."
+        ));
     }
 
-    serde_json::from_slice::<FfprobeOutput>(&output.stdout)
-        .map_err(|e| format!("No se pudo interpretar la información de '{path}': {e}"))
+    serde_json::from_slice::<FfprobeOutput>(&output.stdout).map_err(|_| {
+        format!(
+            "No se pudo leer la información de \"{name}\". Verificá que el archivo no esté dañado."
+        )
+    })
 }
 
 async fn generate_thumbnail(video_path: &Path, duration_secs: f64) -> Result<PathBuf, String> {
@@ -488,8 +516,9 @@ fn file_name_from_path(path: &Path) -> String {
 
 pub async fn inspect_video_internal(path: &str) -> Result<MediaInfo, String> {
     let p = Path::new(path);
+    let name = file_name_from_path(p);
     if !p.is_file() {
-        return Err(format!("No se encontró el video: {path}"));
+        return Err(format!("No se encontró el video \"{name}\"."));
     }
 
     let info = run_ffprobe_json(path, "format=duration:stream=width,height,codec_type").await?;
@@ -498,14 +527,16 @@ pub async fn inspect_video_internal(path: &str) -> Result<MediaInfo, String> {
         .unwrap_or_default()
         .into_iter()
         .find(|s| s.codec_type.as_deref() == Some("video"))
-        .ok_or_else(|| format!("El archivo no contiene pista de video: {path}"))?;
+        .ok_or_else(|| format!("El archivo \"{name}\" no contiene imagen de video."))?;
 
     let duration_secs = info
         .format
         .and_then(|f| f.duration)
         .and_then(|d| d.parse::<f64>().ok())
         .filter(|d| d.is_finite() && *d > 0.0)
-        .ok_or_else(|| format!("No se pudo determinar la duración del video: {path}"))?;
+        .ok_or_else(|| {
+            format!("No se pudo obtener la duración de \"{name}\". Es posible que esté dañado.")
+        })?;
 
     let thumbnail_path = generate_thumbnail(p, duration_secs)
         .await
@@ -514,7 +545,7 @@ pub async fn inspect_video_internal(path: &str) -> Result<MediaInfo, String> {
 
     Ok(MediaInfo {
         path: path.to_string(),
-        file_name: file_name_from_path(p),
+        file_name: name,
         duration_secs,
         width: video_stream.width,
         height: video_stream.height,
@@ -524,8 +555,9 @@ pub async fn inspect_video_internal(path: &str) -> Result<MediaInfo, String> {
 
 pub async fn inspect_audio_internal(path: &str) -> Result<MediaInfo, String> {
     let p = Path::new(path);
+    let name = file_name_from_path(p);
     if !p.is_file() {
-        return Err(format!("No se encontró el archivo de audio: {path}"));
+        return Err(format!("No se encontró la canción \"{name}\"."));
     }
 
     let info = run_ffprobe_json(path, "format=duration:stream=codec_type").await?;
@@ -536,7 +568,7 @@ pub async fn inspect_audio_internal(path: &str) -> Result<MediaInfo, String> {
         .any(|s| s.codec_type.as_deref() == Some("audio"));
 
     if !has_audio {
-        return Err(format!("El archivo no contiene pista de audio: {path}"));
+        return Err(format!("El archivo \"{name}\" no contiene sonido."));
     }
 
     let duration_secs = info
@@ -544,11 +576,13 @@ pub async fn inspect_audio_internal(path: &str) -> Result<MediaInfo, String> {
         .and_then(|f| f.duration)
         .and_then(|d| d.parse::<f64>().ok())
         .filter(|d| d.is_finite() && *d > 0.0)
-        .ok_or_else(|| format!("No se pudo determinar la duración del audio: {path}"))?;
+        .ok_or_else(|| {
+            format!("No se pudo obtener la duración de \"{name}\". Es posible que esté dañada.")
+        })?;
 
     Ok(MediaInfo {
         path: path.to_string(),
-        file_name: file_name_from_path(p),
+        file_name: name,
         duration_secs,
         width: None,
         height: None,
@@ -1163,14 +1197,22 @@ where
 
     if !status.success() {
         let _ = std::fs::remove_file(&output_path);
-        let tail_text = stderr_tail
-            .lock()
-            .map(|buf| buf.iter().rev().take(8).cloned().collect::<Vec<_>>())
-            .unwrap_or_default()
-            .into_iter()
-            .rev()
-            .collect::<Vec<_>>()
-            .join("\n");
+        #[cfg(debug_assertions)]
+        {
+            let tail_text = stderr_tail
+                .lock()
+                .map(|buf| buf.iter().rev().take(8).cloned().collect::<Vec<_>>())
+                .unwrap_or_default()
+                .into_iter()
+                .rev()
+                .collect::<Vec<_>>()
+                .join("\n");
+            if !tail_text.is_empty() {
+                eprintln!("[clipfuse] export error:\n{tail_text}");
+            }
+        }
+        #[cfg(not(debug_assertions))]
+        let _ = &stderr_tail;
 
         on_progress(ExportProgressEvent {
             percent: 0.0,
@@ -1180,11 +1222,10 @@ where
             stage: "error".to_string(),
         });
 
-        return Err(if tail_text.is_empty() {
-            "Ocurrió un error al crear el video final.".to_string()
-        } else {
-            format!("Ocurrió un error al crear el video final:\n{tail_text}")
-        });
+        return Err(
+            "No se pudo terminar de crear el video. Verificá que los archivos sigan disponibles y que haya espacio libre en el disco."
+                .to_string(),
+        );
     }
 
     let chapters_path = if req.generate_chapters {
@@ -1215,96 +1256,22 @@ where
 // Tauri Commands
 // ---------------------------------------------------------------------------
 
-#[tauri::command]
-pub async fn inspect_video(path: String) -> Result<MediaInfo, String> {
-    inspect_video_internal(&path).await
+fn has_extension(path: &Path, allowed: &[&str]) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .map(|e| allowed.contains(&e.to_ascii_lowercase().as_str()))
+        .unwrap_or(false)
 }
 
-#[tauri::command]
-pub async fn inspect_videos(paths: Vec<String>) -> Result<Vec<Result<MediaInfo, String>>, String> {
-    let sem = Arc::new(Semaphore::new(MAX_INSPECT_CONCURRENCY));
-    let mut handles = Vec::with_capacity(paths.len());
+fn sorted_files_in_dir(folder_path: &Path) -> Result<Vec<PathBuf>, String> {
+    let entries = std::fs::read_dir(folder_path)
+        .map_err(|_| "No se pudo abrir la carpeta seleccionada.".to_string())?;
 
-    for path in paths {
-        let sem_clone = Arc::clone(&sem);
-        handles.push(tokio::spawn(async move {
-            let _permit = sem_clone
-                .acquire_owned()
-                .await
-                .map_err(|_| "Proceso interrumpido.".to_string())?;
-            inspect_video_internal(&path).await
-        }));
-    }
-
-    let mut results = Vec::with_capacity(handles.len());
-    for handle in handles {
-        results.push(
-            handle
-                .await
-                .unwrap_or_else(|e| Err(format!("Error al leer el video: {e}"))),
-        );
-    }
-    Ok(results)
-}
-
-#[tauri::command]
-pub async fn inspect_audio(path: String) -> Result<MediaInfo, String> {
-    inspect_audio_internal(&path).await
-}
-
-#[tauri::command]
-pub async fn inspect_audios(paths: Vec<String>) -> Result<Vec<Result<MediaInfo, String>>, String> {
-    let sem = Arc::new(Semaphore::new(MAX_INSPECT_CONCURRENCY));
-    let mut handles = Vec::with_capacity(paths.len());
-
-    for path in paths {
-        let sem_clone = Arc::clone(&sem);
-        handles.push(tokio::spawn(async move {
-            let _permit = sem_clone
-                .acquire_owned()
-                .await
-                .map_err(|_| "Proceso interrumpido.".to_string())?;
-            inspect_audio_internal(&path).await
-        }));
-    }
-
-    let mut results = Vec::with_capacity(handles.len());
-    for handle in handles {
-        results.push(
-            handle
-                .await
-                .unwrap_or_else(|e| Err(format!("Error al leer el audio: {e}"))),
-        );
-    }
-    Ok(results)
-}
-
-#[tauri::command]
-pub async fn scan_media_folder(folder_path: String, kind: String) -> Result<Vec<String>, String> {
-    let allowed: &[&str] = match kind.as_str() {
-        "video" => VIDEO_EXTENSIONS,
-        "audio" => AUDIO_EXTENSIONS,
-        _ => return Err(format!("Tipo de carpeta no válido: {kind}")),
-    };
-
-    let entries = std::fs::read_dir(&folder_path)
-        .map_err(|e| format!("No se pudo abrir la carpeta '{folder_path}': {e}"))?;
-
-    let mut files: Vec<PathBuf> = Vec::new();
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if !path.is_file() {
-            continue;
-        }
-        let ext_ok = path
-            .extension()
-            .and_then(|e| e.to_str())
-            .map(|e| allowed.contains(&e.to_ascii_lowercase().as_str()))
-            .unwrap_or(false);
-        if ext_ok {
-            files.push(path);
-        }
-    }
+    let mut files: Vec<PathBuf> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_file())
+        .collect();
 
     files.sort_by(|a, b| {
         let an = a
@@ -1317,9 +1284,200 @@ pub async fn scan_media_folder(folder_path: String, kind: String) -> Result<Vec<
             .unwrap_or_default();
         an.cmp(&bn)
     });
+    Ok(files)
+}
 
+fn push_unique(target: &mut Vec<String>, seen: &mut std::collections::HashSet<String>, value: String) {
+    let key = value.to_lowercase();
+    if seen.insert(key) {
+        target.push(value);
+    }
+}
+
+pub fn resolve_dropped_paths_internal(
+    paths: Vec<String>,
+    preferred_kind: Option<String>,
+) -> Result<DroppedMediaPaths, String> {
+    let mut video_paths = Vec::new();
+    let mut audio_paths = Vec::new();
+    let mut seen_videos = std::collections::HashSet::new();
+    let mut seen_audios = std::collections::HashSet::new();
+    let mut unsupported_count = 0usize;
+
+    for raw in paths {
+        let path = PathBuf::from(&raw);
+        if path.is_dir() {
+            if let Ok(files) = sorted_files_in_dir(&path) {
+                for file in files {
+                    let is_vid = has_extension(&file, VIDEO_EXTENSIONS);
+                    let is_aud = has_extension(&file, AUDIO_EXTENSIONS);
+                    match preferred_kind.as_deref() {
+                        Some("video") => {
+                            if is_vid {
+                                push_unique(
+                                    &mut video_paths,
+                                    &mut seen_videos,
+                                    file.to_string_lossy().to_string(),
+                                );
+                            }
+                        }
+                        Some("audio") => {
+                            if is_aud {
+                                push_unique(
+                                    &mut audio_paths,
+                                    &mut seen_audios,
+                                    file.to_string_lossy().to_string(),
+                                );
+                            }
+                        }
+                        _ => {
+                            if is_vid {
+                                push_unique(
+                                    &mut video_paths,
+                                    &mut seen_videos,
+                                    file.to_string_lossy().to_string(),
+                                );
+                            } else if is_aud {
+                                push_unique(
+                                    &mut audio_paths,
+                                    &mut seen_audios,
+                                    file.to_string_lossy().to_string(),
+                                );
+                            }
+                        }
+                    }
+                }
+            } else {
+                unsupported_count += 1;
+            }
+        } else if path.is_file() {
+            if has_extension(&path, VIDEO_EXTENSIONS) {
+                push_unique(&mut video_paths, &mut seen_videos, raw);
+            } else if has_extension(&path, AUDIO_EXTENSIONS) {
+                push_unique(&mut audio_paths, &mut seen_audios, raw);
+            } else {
+                unsupported_count += 1;
+            }
+        } else {
+            unsupported_count += 1;
+        }
+    }
+
+    Ok(DroppedMediaPaths {
+        video_paths,
+        audio_paths,
+        unsupported_count,
+    })
+}
+
+async fn inspect_videos_batch(paths: Vec<String>) -> BatchInspectResult {
+    let sem = Arc::new(Semaphore::new(MAX_INSPECT_CONCURRENCY));
+    let mut handles = Vec::with_capacity(paths.len());
+
+    for path in paths {
+        let sem_clone = Arc::clone(&sem);
+        handles.push((
+            path.clone(),
+            tokio::spawn(async move {
+                let _permit = sem_clone
+                    .acquire_owned()
+                    .await
+                    .map_err(|_| "Proceso interrumpido.".to_string())?;
+                inspect_video_internal(&path).await
+            }),
+        ));
+    }
+
+    let mut items = Vec::new();
+    let mut errors = Vec::new();
+    for (path, handle) in handles {
+        match handle.await {
+            Ok(Ok(info)) => items.push(info),
+            Ok(Err(message)) => errors.push(InspectError { path, message }),
+            Err(_) => errors.push(InspectError {
+                path,
+                message: "No se pudo leer el video.".to_string(),
+            }),
+        }
+    }
+
+    BatchInspectResult { items, errors }
+}
+
+async fn inspect_audios_batch(paths: Vec<String>) -> BatchInspectResult {
+    let sem = Arc::new(Semaphore::new(MAX_INSPECT_CONCURRENCY));
+    let mut handles = Vec::with_capacity(paths.len());
+
+    for path in paths {
+        let sem_clone = Arc::clone(&sem);
+        handles.push((
+            path.clone(),
+            tokio::spawn(async move {
+                let _permit = sem_clone
+                    .acquire_owned()
+                    .await
+                    .map_err(|_| "Proceso interrumpido.".to_string())?;
+                inspect_audio_internal(&path).await
+            }),
+        ));
+    }
+
+    let mut items = Vec::new();
+    let mut errors = Vec::new();
+    for (path, handle) in handles {
+        match handle.await {
+            Ok(Ok(info)) => items.push(info),
+            Ok(Err(message)) => errors.push(InspectError { path, message }),
+            Err(_) => errors.push(InspectError {
+                path,
+                message: "No se pudo leer la canción.".to_string(),
+            }),
+        }
+    }
+
+    BatchInspectResult { items, errors }
+}
+
+#[tauri::command]
+pub async fn inspect_video(path: String) -> Result<MediaInfo, String> {
+    inspect_video_internal(&path).await
+}
+
+#[tauri::command]
+pub async fn inspect_videos(paths: Vec<String>) -> Result<BatchInspectResult, String> {
+    Ok(inspect_videos_batch(paths).await)
+}
+
+#[tauri::command]
+pub async fn inspect_audio(path: String) -> Result<MediaInfo, String> {
+    inspect_audio_internal(&path).await
+}
+
+#[tauri::command]
+pub async fn inspect_audios(paths: Vec<String>) -> Result<BatchInspectResult, String> {
+    Ok(inspect_audios_batch(paths).await)
+}
+
+#[tauri::command]
+pub async fn resolve_dropped_paths(
+    paths: Vec<String>,
+    preferred_kind: Option<String>,
+) -> Result<DroppedMediaPaths, String> {
+    resolve_dropped_paths_internal(paths, preferred_kind)
+}
+
+#[tauri::command]
+pub async fn scan_media_folder(folder_path: String, kind: String) -> Result<Vec<String>, String> {
+    let allowed: &[&str] = match kind.as_str() {
+        "video" => VIDEO_EXTENSIONS,
+        "audio" => AUDIO_EXTENSIONS,
+        _ => return Err("Tipo de carpeta no válido.".to_string()),
+    };
+
+    let files = sorted_files_in_dir(Path::new(&folder_path))?;
     Ok(files
         .into_iter()
+        .filter(|p| has_extension(p, allowed))
         .map(|p| p.to_string_lossy().to_string())
         .collect())
 }
@@ -1700,5 +1858,325 @@ mod tests {
             .expect("cancel export should return Ok");
         assert!(res_cancel.cancelled);
         assert!(!out_cancel.exists());
+    }
+
+    fn make_temp_test_dir(tag: &str) -> (PathBuf, TempDirGuard) {
+        let temp_dir = std::env::temp_dir().join(format!(
+            "clipfuse_{tag}_{}_{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_millis()
+        ));
+        std::fs::create_dir_all(&temp_dir).unwrap();
+        let guard = TempDirGuard(temp_dir.clone());
+        (temp_dir, guard)
+    }
+
+    async fn gen_sample_video_opts(
+        ffmpeg: &Path,
+        path: &Path,
+        size: &str,
+        fps: &str,
+        color: &str,
+        dur: &str,
+        with_audio: bool,
+    ) {
+        let mut cmd = new_command(ffmpeg);
+        cmd.args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            &format!("color=c={color}:s={size}:r={fps}:d={dur}"),
+        ]);
+        if with_audio {
+            cmd.args(["-f", "lavfi", "-i", &format!("sine=frequency=880:duration={dur}")]);
+        }
+        cmd.args([
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-pix_fmt",
+            "yuv420p",
+        ]);
+        if with_audio {
+            cmd.args(["-c:a", "aac", "-shortest"]);
+        }
+        cmd.arg(path);
+        let status = cmd.status().await.expect("spawn ffmpeg for custom video");
+        assert!(status.success(), "failed to generate custom video");
+    }
+
+    #[tokio::test]
+    async fn test_edge_single_video_single_track() {
+        let ffmpeg = resolve_sidecar_path("ffmpeg").unwrap();
+        let (temp_dir, _guard) = make_temp_test_dir("single");
+
+        let v1 = temp_dir.join("solo.mp4");
+        let a1 = temp_dir.join("Mi Cancion.m4a");
+        gen_sample_video(&ffmpeg, &v1, "320x180", "green", "2").await;
+        gen_sample_audio(&ffmpeg, &a1, "330", "3.2").await;
+
+        let iv = inspect_video_internal(&v1.to_string_lossy()).await.unwrap();
+        let ia = inspect_audio_internal(&a1.to_string_lossy()).await.unwrap();
+        if let Some(ref t) = iv.thumbnail_path {
+            let _ = std::fs::remove_file(t);
+        }
+
+        let out_loop = temp_dir.join("solo_loop.mp4");
+        let (_tx1, rx1) = oneshot::channel();
+        let res_loop = run_export_with_progress(
+            ExportRequest {
+                videos: vec![sample_video(&v1.to_string_lossy(), iv.duration_secs)],
+                audios: vec![sample_audio(&a1.to_string_lossy(), &ia.file_name, ia.duration_secs)],
+                output_path: out_loop.to_string_lossy().to_string(),
+                duration_mode: DurationMode::LoopVideos,
+                transition: TransitionType::Fade,
+                transition_duration: 1.0,
+                quality: QualityPreset::Fast720p,
+                normalize_audio: true,
+                generate_chapters: true,
+            },
+            rx1,
+            |_| {},
+        )
+        .await
+        .expect("single loop export should succeed");
+
+        assert!(!res_loop.cancelled);
+        let probed_loop = run_ffprobe_json(&out_loop.to_string_lossy(), "format=duration")
+            .await
+            .unwrap();
+        let loop_dur: f64 = probed_loop.format.unwrap().duration.unwrap().parse().unwrap();
+        println!("Single Loop duration: {loop_dur:.2}s (expected ~{:.2}s)", res_loop.duration_secs);
+        assert!((loop_dur - res_loop.duration_secs).abs() < 0.4);
+        let ch_text = std::fs::read_to_string(res_loop.chapters_path.unwrap()).unwrap();
+        assert_eq!(ch_text, "00:00 Mi Cancion");
+
+        let out_cut = temp_dir.join("solo_cut.mp4");
+        let (_tx2, rx2) = oneshot::channel();
+        let res_cut = run_export_with_progress(
+            ExportRequest {
+                videos: vec![sample_video(&v1.to_string_lossy(), iv.duration_secs)],
+                audios: vec![sample_audio(&a1.to_string_lossy(), &ia.file_name, ia.duration_secs)],
+                output_path: out_cut.to_string_lossy().to_string(),
+                duration_mode: DurationMode::CutMusic,
+                transition: TransitionType::Fade,
+                transition_duration: 1.0,
+                quality: QualityPreset::Fast720p,
+                normalize_audio: true,
+                generate_chapters: true,
+            },
+            rx2,
+            |_| {},
+        )
+        .await
+        .expect("single cut export should succeed");
+
+        let probed_cut = run_ffprobe_json(&out_cut.to_string_lossy(), "format=duration")
+            .await
+            .unwrap();
+        let cut_dur: f64 = probed_cut.format.unwrap().duration.unwrap().parse().unwrap();
+        println!("Single Cut duration: {cut_dur:.2}s (expected ~{:.2}s)", res_cut.duration_secs);
+        assert!((cut_dur - res_cut.duration_secs).abs() < 0.4);
+    }
+
+    #[tokio::test]
+    async fn test_edge_mixed_aspect_ratios_and_fps() {
+        let ffmpeg = resolve_sidecar_path("ffmpeg").unwrap();
+        let (temp_dir, _guard) = make_temp_test_dir("mixed");
+
+        let v_vert = temp_dir.join("vertical_audio.mp4");
+        let v_wide = temp_dir.join("ultrawide_60.mp4");
+        let v_43 = temp_dir.join("classic_25.mp4");
+        let a1 = temp_dir.join("bg.m4a");
+
+        gen_sample_video_opts(&ffmpeg, &v_vert, "360x640", "24", "purple", "2", true).await;
+        gen_sample_video_opts(&ffmpeg, &v_wide, "640x240", "60", "orange", "2", false).await;
+        gen_sample_video_opts(&ffmpeg, &v_43, "480x360", "25", "teal", "2", false).await;
+        gen_sample_audio(&ffmpeg, &a1, "261", "6").await;
+
+        let i1 = inspect_video_internal(&v_vert.to_string_lossy()).await.unwrap();
+        let i2 = inspect_video_internal(&v_wide.to_string_lossy()).await.unwrap();
+        let i3 = inspect_video_internal(&v_43.to_string_lossy()).await.unwrap();
+        let ia = inspect_audio_internal(&a1.to_string_lossy()).await.unwrap();
+        for info in [&i1, &i2, &i3] {
+            if let Some(ref t) = info.thumbnail_path {
+                let _ = std::fs::remove_file(t);
+            }
+        }
+
+        let out = temp_dir.join("mixed_out.mp4");
+        let (_tx, rx) = oneshot::channel();
+        let res = run_export_with_progress(
+            ExportRequest {
+                videos: vec![
+                    sample_video(&v_vert.to_string_lossy(), i1.duration_secs),
+                    sample_video(&v_wide.to_string_lossy(), i2.duration_secs),
+                    sample_video(&v_43.to_string_lossy(), i3.duration_secs),
+                ],
+                audios: vec![sample_audio(&a1.to_string_lossy(), &ia.file_name, ia.duration_secs)],
+                output_path: out.to_string_lossy().to_string(),
+                duration_mode: DurationMode::CutMusic,
+                transition: TransitionType::Slide,
+                transition_duration: 0.5,
+                quality: QualityPreset::Fast720p,
+                normalize_audio: false,
+                generate_chapters: false,
+            },
+            rx,
+            |_| {},
+        )
+        .await
+        .expect("mixed aspect/fps export should succeed");
+
+        let probed = run_ffprobe_json(
+            &out.to_string_lossy(),
+            "format=duration:stream=width,height,codec_type",
+        )
+        .await
+        .unwrap();
+        let dur: f64 = probed.format.unwrap().duration.unwrap().parse().unwrap();
+        let streams = probed.streams.unwrap();
+        let v_stream = streams
+            .iter()
+            .find(|s| s.codec_type.as_deref() == Some("video"))
+            .unwrap();
+        let audio_count = streams
+            .iter()
+            .filter(|s| s.codec_type.as_deref() == Some("audio"))
+            .count();
+
+        assert_eq!(v_stream.width, Some(1280));
+        assert_eq!(v_stream.height, Some(720));
+        assert_eq!(audio_count, 1);
+        println!("Mixed export duration: {dur:.2}s (expected ~{:.2}s)", res.duration_secs);
+        assert!((dur - res.duration_secs).abs() < 0.4);
+    }
+
+    #[tokio::test]
+    async fn test_edge_mid_render_cancellation() {
+        let ffmpeg = resolve_sidecar_path("ffmpeg").unwrap();
+        let (temp_dir, _guard) = make_temp_test_dir("midcancel");
+
+        let v1 = temp_dir.join("clip.mp4");
+        let a1 = temp_dir.join("long.m4a");
+        gen_sample_video(&ffmpeg, &v1, "640x360", "navy", "2").await;
+        gen_sample_audio(&ffmpeg, &a1, "440", "18").await;
+
+        let iv = inspect_video_internal(&v1.to_string_lossy()).await.unwrap();
+        let ia = inspect_audio_internal(&a1.to_string_lossy()).await.unwrap();
+        if let Some(ref t) = iv.thumbnail_path {
+            let _ = std::fs::remove_file(t);
+        }
+
+        let out = temp_dir.join("cancelled_mid.mp4");
+        let (tx, rx) = oneshot::channel();
+        let tx_slot = std::cell::RefCell::new(Some(tx));
+        let mut saw_encoding = false;
+
+        let res = run_export_with_progress(
+            ExportRequest {
+                videos: vec![sample_video(&v1.to_string_lossy(), iv.duration_secs)],
+                audios: vec![sample_audio(&a1.to_string_lossy(), &ia.file_name, ia.duration_secs)],
+                output_path: out.to_string_lossy().to_string(),
+                duration_mode: DurationMode::LoopVideos,
+                transition: TransitionType::Fade,
+                transition_duration: 0.5,
+                quality: QualityPreset::Standard1080p,
+                normalize_audio: true,
+                generate_chapters: true,
+            },
+            rx,
+            |evt| {
+                if evt.stage == "encoding" {
+                    saw_encoding = true;
+                    if let Some(sender) = tx_slot.borrow_mut().take() {
+                        let _ = sender.send(());
+                    }
+                }
+            },
+        )
+        .await
+        .expect("mid-render cancel should return Ok");
+
+        assert!(saw_encoding, "should observe encoding progress before cancel");
+        assert!(res.cancelled, "result should be marked cancelled");
+        assert!(!out.exists(), "partial output file must be deleted on cancel");
+        assert!(!out.with_extension("txt").exists(), "chapters must not be written on cancel");
+    }
+
+    #[tokio::test]
+    async fn test_edge_missing_and_corrupt_files() {
+        let ffmpeg = resolve_sidecar_path("ffmpeg").unwrap();
+        let (temp_dir, _guard) = make_temp_test_dir("errors");
+
+        let valid_v = temp_dir.join("valid.mp4");
+        let valid_a = temp_dir.join("valid.m4a");
+        let corrupt_v = temp_dir.join("corrupt.mp4");
+        let corrupt_a = temp_dir.join("corrupt.mp3");
+        let missing_v = temp_dir.join("does_not_exist.mp4");
+        let ignored_txt = temp_dir.join("notes.txt");
+
+        gen_sample_video(&ffmpeg, &valid_v, "320x240", "black", "1").await;
+        gen_sample_audio(&ffmpeg, &valid_a, "440", "1").await;
+        std::fs::write(&corrupt_v, b"not a valid video file").unwrap();
+        std::fs::write(&corrupt_a, b"not a valid audio file").unwrap();
+        std::fs::write(&ignored_txt, b"ignore me").unwrap();
+
+        let err_missing = inspect_video_internal(&missing_v.to_string_lossy())
+            .await
+            .unwrap_err();
+        let err_corrupt_v = inspect_video_internal(&corrupt_v.to_string_lossy())
+            .await
+            .unwrap_err();
+        let err_corrupt_a = inspect_audio_internal(&corrupt_a.to_string_lossy())
+            .await
+            .unwrap_err();
+
+        for msg in [&err_missing, &err_corrupt_v, &err_corrupt_a] {
+            let lower = msg.to_lowercase();
+            assert!(!lower.contains("ffprobe"), "leaked jargon: {msg}");
+            assert!(!lower.contains("ffmpeg"), "leaked jargon: {msg}");
+            assert!(!lower.contains("moov"), "leaked jargon: {msg}");
+        }
+
+        let batch = inspect_videos_batch(vec![
+            valid_v.to_string_lossy().to_string(),
+            corrupt_v.to_string_lossy().to_string(),
+            missing_v.to_string_lossy().to_string(),
+        ])
+        .await;
+        assert_eq!(batch.items.len(), 1);
+        assert_eq!(batch.errors.len(), 2);
+        if let Some(ref t) = batch.items[0].thumbnail_path {
+            let _ = std::fs::remove_file(t);
+        }
+
+        let dropped = resolve_dropped_paths_internal(
+            vec![temp_dir.to_string_lossy().to_string()],
+            None,
+        )
+        .unwrap();
+        assert_eq!(dropped.video_paths.len(), 2); // valid.mp4 + corrupt.mp4
+        assert_eq!(dropped.audio_paths.len(), 2); // valid.m4a + corrupt.mp3
+
+        let dropped_files = resolve_dropped_paths_internal(
+            vec![
+                valid_v.to_string_lossy().to_string(),
+                ignored_txt.to_string_lossy().to_string(),
+            ],
+            Some("video".to_string()),
+        )
+        .unwrap();
+        assert_eq!(dropped_files.video_paths.len(), 1);
+        assert_eq!(dropped_files.audio_paths.len(), 0);
+        assert_eq!(dropped_files.unsupported_count, 1);
     }
 }

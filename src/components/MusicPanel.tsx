@@ -24,10 +24,12 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
+import type { RefObject } from "react";
 import type { AudioItem } from "../types/media";
 import { formatDuration } from "../utils/format";
 
 interface MusicPanelProps {
+  containerRef?: RefObject<HTMLElement | null>;
   audios: AudioItem[];
   totalDurationSecs: number;
   isLoading: boolean;
@@ -135,6 +137,7 @@ function SortableAudioRow({
 }
 
 export function MusicPanel({
+  containerRef,
   audios,
   totalDurationSecs,
   isLoading,
@@ -165,6 +168,7 @@ export function MusicPanel({
 
   return (
     <section
+      ref={containerRef}
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes("Files")) {
           e.preventDefault();

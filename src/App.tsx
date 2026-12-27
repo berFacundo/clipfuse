@@ -1,5 +1,5 @@
-import { useCallback, useMemo, useState } from "react";
-import { Info, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AlertCircle, X } from "lucide-react";
 import { ExportModal } from "./components/ExportModal";
 import { Header } from "./components/Header";
 import { MusicPanel } from "./components/MusicPanel";
@@ -7,21 +7,98 @@ import { SettingsPanel } from "./components/SettingsPanel";
 import { VideoPanel } from "./components/VideoPanel";
 import { useSettings } from "./hooks/useSettings";
 import {
+  cancelExport,
+  inspectAudios,
+  inspectVideos,
+  isTauriRuntime,
+  listenDragDrop,
+  listenExportProgress,
+  pickAudioFiles,
+  pickOutputFilePath,
+  pickVideoFiles,
+  pickVideoFolder,
+  resolveDroppedPaths,
+  revealInExplorer,
+  scanMediaFolder,
+  startExport,
+  toAssetUrl,
+  warmUpEncoder,
+} from "./services/tauriBridge";
+import {
   INITIAL_EXPORT_MODAL_STATE,
   type AudioItem,
   type ExportModalState,
+  type MediaInfo,
   type VideoItem,
 } from "./types/media";
-import { computeTotalAudioDuration, computeTotalVideoDuration } from "./utils/format";
+import {
+  computeTotalAudioDuration,
+  computeTotalVideoDuration,
+  stripFileExtension,
+} from "./utils/format";
 import { moveItemByIndex, shuffleArray } from "./utils/list";
+
+function makeItemId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+function toVideoItem(info: MediaInfo): VideoItem {
+  return {
+    id: makeItemId(),
+    path: info.path,
+    fileName: info.fileName,
+    durationSecs: info.durationSecs,
+    width: info.width ?? null,
+    height: info.height ?? null,
+    thumbnailUrl: toAssetUrl(info.thumbnailPath),
+  };
+}
+
+function toAudioItem(info: MediaInfo): AudioItem {
+  return {
+    id: makeItemId(),
+    path: info.path,
+    fileName: info.fileName,
+    displayName: stripFileExtension(info.fileName) || info.fileName,
+    durationSecs: info.durationSecs,
+  };
+}
+
+function pointInsideElement(
+  el: HTMLElement | null,
+  cssX: number,
+  cssY: number
+): boolean {
+  if (!el) {
+    return false;
+  }
+  const rect = el.getBoundingClientRect();
+  return cssX >= rect.left && cssX <= rect.right && cssY >= rect.top && cssY <= rect.bottom;
+}
+
+function extractFriendlyError(err: unknown, fallback: string): string {
+  if (typeof err === "string" && err.trim().length > 0) {
+    return err.trim();
+  }
+  if (err instanceof Error && err.message.trim().length > 0) {
+    return err.message.trim();
+  }
+  return fallback;
+}
 
 export default function App() {
   const { settings, updateSetting, toggleDarkMode } = useSettings();
 
+  const videoPanelRef = useRef<HTMLElement | null>(null);
+  const musicPanelRef = useRef<HTMLElement | null>(null);
+
   const [videos, setVideos] = useState<VideoItem[]>([]);
   const [audios, setAudios] = useState<AudioItem[]>([]);
-  const [loadingVideos] = useState(false);
-  const [loadingAudios] = useState(false);
+  const [loadingVideos, setLoadingVideos] = useState(false);
+  const [loadingAudios, setLoadingAudios] = useState(false);
   const [videoDragOver, setVideoDragOver] = useState(false);
   const [audioDragOver, setAudioDragOver] = useState(false);
   const [exportState, setExportState] = useState<ExportModalState>(INITIAL_EXPORT_MODAL_STATE);
@@ -38,31 +115,239 @@ export default function App() {
   const isExporting =
     exportState.stage === "preparing" || exportState.stage === "encoding";
 
-  // Wired to Tauri native dialogs and backend commands in Phase 4
-  const showPendingIntegrationNotice = useCallback(() => {
-    setNotice(
-      "La conexión con el selector de archivos y la exportación se activará en la siguiente etapa."
-    );
+  const showNotice = useCallback((message: string) => {
+    setNotice(message);
   }, []);
 
-  const handleAddVideos = useCallback(() => {
-    showPendingIntegrationNotice();
-  }, [showPendingIntegrationNotice]);
+  const ingestVideoPaths = useCallback(
+    async (paths: string[]) => {
+      if (paths.length === 0) {
+        return;
+      }
 
-  const handleAddVideoFolder = useCallback(() => {
-    showPendingIntegrationNotice();
-  }, [showPendingIntegrationNotice]);
-
-  const handleAddAudios = useCallback(() => {
-    showPendingIntegrationNotice();
-  }, [showPendingIntegrationNotice]);
-
-  const handleNativeFilesDrop = useCallback(
-    (_files: FileList) => {
-      showPendingIntegrationNotice();
+      setLoadingVideos(true);
+      try {
+        const result = await inspectVideos(paths);
+        if (result.items.length > 0) {
+          setVideos((prev) => [...prev, ...result.items.map(toVideoItem)]);
+        }
+        if (result.errors.length > 0) {
+          showNotice(
+            result.errors.length === 1
+              ? result.errors[0].message
+              : `No se pudieron agregar ${result.errors.length} videos porque están dañados o no son compatibles.`
+          );
+        }
+      } catch (err) {
+        showNotice(extractFriendlyError(err, "No se pudieron cargar los videos seleccionados."));
+      } finally {
+        setLoadingVideos(false);
+      }
     },
-    [showPendingIntegrationNotice]
+    [showNotice]
   );
+
+  const ingestAudioPaths = useCallback(
+    async (paths: string[]) => {
+      if (paths.length === 0) {
+        return;
+      }
+
+      setLoadingAudios(true);
+      try {
+        const result = await inspectAudios(paths);
+        if (result.items.length > 0) {
+          setAudios((prev) => [...prev, ...result.items.map(toAudioItem)]);
+        }
+        if (result.errors.length > 0) {
+          showNotice(
+            result.errors.length === 1
+              ? result.errors[0].message
+              : `No se pudieron agregar ${result.errors.length} canciones porque están dañadas o no son compatibles.`
+          );
+        }
+      } catch (err) {
+        showNotice(
+          extractFriendlyError(err, "No se pudieron cargar las canciones seleccionadas.")
+        );
+      } finally {
+        setLoadingAudios(false);
+      }
+    },
+    [showNotice]
+  );
+
+  // Silent encoder warm-up + progress & native drag-drop listeners
+  useEffect(() => {
+    if (!isTauriRuntime()) {
+      return;
+    }
+
+    warmUpEncoder().catch(() => {
+      // Safe silent fallback handled inside Rust backend
+    });
+
+    let disposed = false;
+    let unlistenProgress: (() => void) | undefined;
+    let unlistenDrop: (() => void) | undefined;
+
+    listenExportProgress((evt) => {
+      if (disposed) {
+        return;
+      }
+      if (evt.stage === "preparing") {
+        setExportState((prev) => ({
+          ...prev,
+          stage: "preparing",
+          percent: 0,
+          currentSecs: 0,
+          totalSecs: evt.totalSecs,
+          etaSecs: null,
+        }));
+      } else if (evt.stage === "encoding") {
+        setExportState((prev) => ({
+          ...prev,
+          stage: "encoding",
+          percent: evt.percent,
+          currentSecs: evt.currentSecs,
+          totalSecs: evt.totalSecs,
+          etaSecs: evt.etaSecs ?? null,
+        }));
+      }
+    })
+      .then((fn) => {
+        if (disposed) {
+          fn();
+        } else {
+          unlistenProgress = fn;
+        }
+      })
+      .catch(() => {});
+
+    listenDragDrop((payload) => {
+      if (disposed) {
+        return;
+      }
+
+      if (payload.type === "leave") {
+        setVideoDragOver(false);
+        setAudioDragOver(false);
+        return;
+      }
+
+      const dpr = window.devicePixelRatio || 1;
+      const cssX = payload.position.x / dpr;
+      const cssY = payload.position.y / dpr;
+      const overVideo = pointInsideElement(videoPanelRef.current, cssX, cssY);
+      const overAudio = pointInsideElement(musicPanelRef.current, cssX, cssY);
+
+      if (payload.type === "enter" || payload.type === "over") {
+        setVideoDragOver(overVideo || !overAudio);
+        setAudioDragOver(overAudio);
+        return;
+      }
+
+      if (payload.type === "drop") {
+        setVideoDragOver(false);
+        setAudioDragOver(false);
+
+        const preferredKind = overVideo ? "video" : overAudio ? "audio" : null;
+        void (async () => {
+          try {
+            const resolved = await resolveDroppedPaths(payload.paths, preferredKind);
+            const tasks: Promise<void>[] = [];
+            if (resolved.videoPaths.length > 0) {
+              tasks.push(ingestVideoPaths(resolved.videoPaths));
+            }
+            if (resolved.audioPaths.length > 0) {
+              tasks.push(ingestAudioPaths(resolved.audioPaths));
+            }
+            await Promise.all(tasks);
+
+            if (
+              resolved.videoPaths.length === 0 &&
+              resolved.audioPaths.length === 0
+            ) {
+              showNotice(
+                "No se encontraron videos ni canciones compatibles en lo que arrastraste."
+              );
+            } else if (resolved.unsupportedCount > 0) {
+              showNotice(
+                resolved.unsupportedCount === 1
+                  ? "Se omitió 1 archivo que no es compatible."
+                  : `Se omitieron ${resolved.unsupportedCount} archivos que no son compatibles.`
+              );
+            }
+          } catch (err) {
+            showNotice(
+              extractFriendlyError(err, "No se pudieron procesar los archivos arrastrados.")
+            );
+          }
+        })();
+      }
+    })
+      .then((fn) => {
+        if (disposed) {
+          fn();
+        } else {
+          unlistenDrop = fn;
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      disposed = true;
+      unlistenProgress?.();
+      unlistenDrop?.();
+    };
+  }, [ingestAudioPaths, ingestVideoPaths, showNotice]);
+
+  const handleAddVideos = useCallback(async () => {
+    if (!isTauriRuntime()) {
+      showNotice("Abrí ClipFuse como aplicación de escritorio para elegir archivos.");
+      return;
+    }
+    try {
+      const paths = await pickVideoFiles();
+      await ingestVideoPaths(paths);
+    } catch (err) {
+      showNotice(extractFriendlyError(err, "No se pudo abrir el selector de videos."));
+    }
+  }, [ingestVideoPaths, showNotice]);
+
+  const handleAddVideoFolder = useCallback(async () => {
+    if (!isTauriRuntime()) {
+      showNotice("Abrí ClipFuse como aplicación de escritorio para elegir una carpeta.");
+      return;
+    }
+    try {
+      const folder = await pickVideoFolder();
+      if (!folder) {
+        return;
+      }
+      const paths = await scanMediaFolder(folder, "video");
+      if (paths.length === 0) {
+        showNotice("No se encontraron videos compatibles en la carpeta seleccionada.");
+        return;
+      }
+      await ingestVideoPaths(paths);
+    } catch (err) {
+      showNotice(extractFriendlyError(err, "No se pudo leer la carpeta seleccionada."));
+    }
+  }, [ingestVideoPaths, showNotice]);
+
+  const handleAddAudios = useCallback(async () => {
+    if (!isTauriRuntime()) {
+      showNotice("Abrí ClipFuse como aplicación de escritorio para elegir canciones.");
+      return;
+    }
+    try {
+      const paths = await pickAudioFiles();
+      await ingestAudioPaths(paths);
+    } catch (err) {
+      showNotice(extractFriendlyError(err, "No se pudo abrir el selector de canciones."));
+    }
+  }, [ingestAudioPaths, showNotice]);
 
   const handleShuffleVideos = useCallback(() => {
     setVideos((prev) => shuffleArray(prev));
@@ -92,20 +377,115 @@ export default function App() {
     setAudios((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
-  const handleExport = useCallback(() => {
-    if (videos.length === 0 || audios.length === 0) {
+  const handleExport = useCallback(async () => {
+    if (videos.length === 0 || audios.length === 0 || isExporting) {
       return;
     }
-    showPendingIntegrationNotice();
-  }, [videos.length, audios.length, showPendingIntegrationNotice]);
+    if (!isTauriRuntime()) {
+      showNotice("Abrí ClipFuse como aplicación de escritorio para exportar el video.");
+      return;
+    }
 
-  const handleCancelExport = useCallback(() => {
+    try {
+      const outputPath = await pickOutputFilePath("ClipFuse_video.mp4");
+      if (!outputPath) {
+        return;
+      }
+
+      const estimatedTotal =
+        settings.durationMode === "loopVideos" ? totalAudioSecs : totalVideoSecs;
+
+      setExportState({
+        stage: "preparing",
+        percent: 0,
+        currentSecs: 0,
+        totalSecs: estimatedTotal,
+        etaSecs: null,
+        isCancelling: false,
+        outputPath,
+        chaptersPath: null,
+        errorMessage: null,
+      });
+
+      const result = await startExport({
+        videos: videos.map((v) => ({
+          path: v.path,
+          durationSecs: v.durationSecs,
+        })),
+        audios: audios.map((a) => ({
+          path: a.path,
+          name: a.displayName,
+          durationSecs: a.durationSecs,
+        })),
+        outputPath,
+        durationMode: settings.durationMode,
+        transition: settings.transition,
+        transitionDuration: settings.transitionDuration,
+        quality: settings.quality,
+        normalizeAudio: settings.normalizeAudio,
+        generateChapters: settings.generateChapters,
+      });
+
+      if (result.cancelled) {
+        setExportState({
+          ...INITIAL_EXPORT_MODAL_STATE,
+          stage: "cancelled",
+        });
+      } else {
+        setExportState({
+          stage: "done",
+          percent: 100,
+          currentSecs: result.durationSecs,
+          totalSecs: result.durationSecs,
+          etaSecs: 0,
+          isCancelling: false,
+          outputPath: result.outputPath,
+          chaptersPath: result.chaptersPath ?? null,
+          errorMessage: null,
+        });
+      }
+    } catch (err) {
+      setExportState((prev) => ({
+        ...prev,
+        stage: "error",
+        isCancelling: false,
+        errorMessage: extractFriendlyError(
+          err,
+          "No se pudo terminar de crear el video. Probá nuevamente."
+        ),
+      }));
+    }
+  }, [
+    audios,
+    isExporting,
+    settings,
+    showNotice,
+    totalAudioSecs,
+    totalVideoSecs,
+    videos,
+  ]);
+
+  const handleCancelExport = useCallback(async () => {
     setExportState((prev) => ({ ...prev, isCancelling: true }));
+    try {
+      await cancelExport();
+    } catch {
+      // If cancellation raced with completion, the export promise resolves cleanly
+    }
   }, []);
 
-  const handleOpenOutputFolder = useCallback(() => {
-    showPendingIntegrationNotice();
-  }, [showPendingIntegrationNotice]);
+  const handleOpenOutputFolder = useCallback(async () => {
+    if (!exportState.outputPath) {
+      return;
+    }
+    try {
+      await revealInExplorer(exportState.outputPath);
+    } catch (err) {
+      showNotice(
+        extractFriendlyError(err, "No se pudo abrir la carpeta del video.")
+      );
+    }
+  }, [exportState.outputPath, showNotice]);
 
   const handleCloseExportModal = useCallback(() => {
     setExportState(INITIAL_EXPORT_MODAL_STATE);
@@ -118,17 +498,20 @@ export default function App() {
       {notice && (
         <div
           role="status"
-          className="mx-4 mt-3 flex shrink-0 items-center justify-between gap-3 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-sm font-medium text-indigo-900 dark:border-indigo-800/80 dark:bg-indigo-950/60 dark:text-indigo-100"
+          className="mx-4 mt-3 flex shrink-0 items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm font-medium text-amber-950 dark:border-amber-700/80 dark:bg-amber-950/60 dark:text-amber-100"
         >
           <div className="flex min-w-0 items-center gap-2.5">
-            <Info className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-300" aria-hidden="true" />
-            <span className="truncate">{notice}</span>
+            <AlertCircle
+              className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300"
+              aria-hidden="true"
+            />
+            <span>{notice}</span>
           </div>
           <button
             type="button"
             onClick={() => setNotice(null)}
             aria-label="Cerrar aviso"
-            className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-indigo-700 hover:bg-indigo-100 dark:text-indigo-200 dark:hover:bg-indigo-900/60"
+            className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-amber-800 hover:bg-amber-100 dark:text-amber-200 dark:hover:bg-amber-900/60"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -137,6 +520,7 @@ export default function App() {
 
       <main className="grid min-h-0 flex-1 grid-cols-1 gap-4 p-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_370px]">
         <VideoPanel
+          containerRef={videoPanelRef}
           videos={videos}
           totalDurationSecs={totalVideoSecs}
           isLoading={loadingVideos}
@@ -147,11 +531,10 @@ export default function App() {
           onClear={handleClearVideos}
           onMove={handleMoveVideo}
           onRemove={handleRemoveVideo}
-          onFileDragOverChange={setVideoDragOver}
-          onNativeFilesDrop={handleNativeFilesDrop}
         />
 
         <MusicPanel
+          containerRef={musicPanelRef}
           audios={audios}
           totalDurationSecs={totalAudioSecs}
           isLoading={loadingAudios}
@@ -160,8 +543,6 @@ export default function App() {
           onClear={handleClearAudios}
           onMove={handleMoveAudio}
           onRemove={handleRemoveAudio}
-          onFileDragOverChange={setAudioDragOver}
-          onNativeFilesDrop={handleNativeFilesDrop}
         />
 
         <SettingsPanel

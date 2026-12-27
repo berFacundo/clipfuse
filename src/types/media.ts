@@ -7,6 +7,45 @@ export interface MediaInfo {
   thumbnailPath?: string | null;
 }
 
+export interface InspectError {
+  path: string;
+  message: string;
+}
+
+export interface BatchInspectResult {
+  items: MediaInfo[];
+  errors: InspectError[];
+}
+
+export interface DroppedMediaPaths {
+  videoPaths: string[];
+  audioPaths: string[];
+  unsupportedCount: number;
+}
+
+export interface ClipInput {
+  path: string;
+  durationSecs: number;
+}
+
+export interface AudioInput {
+  path: string;
+  name: string;
+  durationSecs: number;
+}
+
+export interface ExportRequest {
+  videos: ClipInput[];
+  audios: AudioInput[];
+  outputPath: string;
+  durationMode: DurationMode;
+  transition: TransitionType;
+  transitionDuration: number;
+  quality: QualityPreset;
+  normalizeAudio: boolean;
+  generateChapters: boolean;
+}
+
 export interface VideoItem {
   id: string;
   path: string;

@@ -26,10 +26,12 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
+import type { RefObject } from "react";
 import type { VideoItem } from "../types/media";
 import { formatDuration } from "../utils/format";
 
 interface VideoPanelProps {
+  containerRef?: RefObject<HTMLElement | null>;
   videos: VideoItem[];
   totalDurationSecs: number;
   isLoading: boolean;
@@ -150,6 +152,7 @@ function SortableVideoRow({
 }
 
 export function VideoPanel({
+  containerRef,
   videos,
   totalDurationSecs,
   isLoading,
@@ -182,6 +185,7 @@ export function VideoPanel({
 
   return (
     <section
+      ref={containerRef}
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes("Files")) {
           e.preventDefault();
