@@ -41,7 +41,7 @@ const RELEASES_LATEST_URL = "https://github.com/berFacundo/clipfuse/releases/lat
 
 const FALLBACK_APP_INFO: AppBuildInfo = {
   name: APP_NAME,
-  version: "0.1.0",
+  version: "0.2.0",
   os: "Windows",
   arch: "x86_64",
 };

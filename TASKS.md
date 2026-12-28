@@ -84,3 +84,12 @@ Live checklist updated at the end of every phase.
 - [x] Create modular `src/components/settings/` architecture (`SettingRow.tsx`, `CollapsibleSettingRow.tsx`, `settingsConfig.ts`, `AboutSection.tsx`)
 - [x] Implement About section (brand hero, version/OS copy card, GitHub Releases updater + auto-download toggle, What's new notes, Star/Report bug pre-filled, FFmpeg/Tauri/Lucide links, collapsible third-party libraries)
 - [x] Implement native Rust updater (`src-tauri/src/updater.rs` using `reqwest` + `rustls-tls`), enable `opener:allow-open-url`, and add 3 updater unit tests (17 total passing)
+
+---
+
+## Release v0.2.0 Prep & Publishing
+- [x] Fix React 19 `StrictMode` startup session-restore loading spinner bug (`src/App.tsx`)
+- [x] Bump version to `0.2.0` across `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, and `src-tauri/tauri.conf.json`
+- [x] Polish `README.md`, create `CHANGELOG.md` (Keep a Changelog), and sync `GEMINI.md` & `TASKS.md`
+- [x] Verify `npm run build`, `cargo check`, `cargo test` (17 tests), and `npx tauri build` (`v0.2.0` NSIS & MSI installers)
+- [x] Commit release prep, tag `v0.2.0`, push `main` + tags, and publish GitHub Release `v0.2.0` with installers

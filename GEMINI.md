@@ -76,6 +76,7 @@ clipfuse/
 │   ├── Cargo.toml                  # Rust crate manifest
 │   └── tauri.conf.json             # App config, externalBin, assetProtocol, icons, window defaults
 ├── .gitignore
+├── CHANGELOG.md
 ├── GEMINI.md
 ├── LICENSE
 ├── README.md
@@ -145,11 +146,10 @@ Both are declared in `src-tauri/tauri.conf.json` (`"externalBin": ["binaries/ffm
 - **GPU encoder fallback:** `detect_video_encoder()` probes `h264_nvenc`, `h264_qsv`, and `h264_amf` with a real 1-frame encode and caches the winner. Older GPUs/drivers (e.g., GTX 980 on driver 560.94 exposing NVENC API 12.2 while FFmpeg 9.1 requires 13.1 / driver 610.00+) safely fall back to `libx264 -preset veryfast`.
 - **Non-blocking `com.clipfuse.app` identifier warning:** `tauri build` emits a warning that `com.clipfuse.app` ends with `.app` (conflicts with macOS bundle extension). Harmless on Windows; rename to e.g. `com.clipfuse.desktop` if targeting macOS or changing identifiers in a future release.
 
-### Verified Release Artifacts (v0.1.0)
-- `src-tauri/target/release/clipfuse.exe` (~13.54 MB)
-- `src-tauri/target/release/ffmpeg.exe` (~105.47 MB) & `ffprobe.exe` (~105.26 MB)
-- `src-tauri/target/release/bundle/nsis/ClipFuse_0.1.0_x64-setup.exe` (**59.41 MiB**)
-- `src-tauri/target/release/bundle/msi/ClipFuse_0.1.0_x64_en-US.msi` (**81.31 MiB**)
+### Verified Release Artifacts (v0.2.0)
+- `src-tauri/target/release/clipfuse.exe` (+ bundled `ffmpeg.exe` & `ffprobe.exe`)
+- `src-tauri/target/release/bundle/nsis/ClipFuse_0.2.0_x64-setup.exe` (**60.33 MiB**)
+- `src-tauri/target/release/bundle/msi/ClipFuse_0.2.0_x64_en-US.msi` (**82.50 MiB**)
 
 ## 6. How to Rename the App or Swap the Icon Later
 
