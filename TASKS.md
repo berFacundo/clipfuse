@@ -62,3 +62,14 @@ Live checklist updated at the end of every phase.
 - [x] Review and update `GEMINI.md` and `TASKS.md` (12 passing tests, exact bundle paths/sizes, `com.clipfuse.app` note)
 - [x] Commit and push final changes to GitHub
 - [x] Publish GitHub Release `v0.1.0` with `ClipFuse_0.1.0_x64-setup.exe`
+
+---
+
+## Post-v0.1.0 UX & Pro Render Upgrades
+- [x] Fix Dark-Mode button hover/selected contrast bug across all interactive elements (`dark:hover:bg-slate-800`, `dark:bg-indigo-500/20`, `color-scheme: dark`)
+- [x] Redesign Header with **Ajustes** gear button (`SettingsModal.tsx`) and **Nuevo proyecto** quick reset button (`ConfirmResetModal.tsx`)
+- [x] Build Settings Modal: **Apariencia** (`Claro`/`Oscuro`), **Calidad de video avanzada** toggle (OFF by default), and **Sesión al cerrar** (`Continuar donde lo dejé` / `Empezar desde cero`)
+- [x] Add session persistence (`clipfuse.session.v1`) with startup restore and graceful skipping of moved/deleted files
+- [x] Add **Profiles dropdown** (`ProfilesDropdown.tsx`) next to **"Opciones"** with 3 protected built-in presets + custom profile save/update/delete (`clipfuse.profiles.v1`)
+- [x] Add **"Mezclar orden"** (shuffle) button to `MusicPanel.tsx` matching `VideoPanel.tsx`
+- [x] Extend Rust `ExportRequest` & engine (`src-tauri/src/ffmpeg.rs`) with custom resolution, FPS, encoder override (safe fallback to `libx264`), CRF/preset, audio bitrate, and crossfade duration + unit & real FFmpeg tests (14 passing)

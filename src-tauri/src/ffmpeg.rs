@@ -148,6 +148,46 @@ pub struct ExportRequest {
     pub quality: QualityPreset,
     pub normalize_audio: bool,
     pub generate_chapters: bool,
+    #[serde(default)]
+    pub custom_width: Option<u32>,
+    #[serde(default)]
+    pub custom_height: Option<u32>,
+    #[serde(default)]
+    pub fps: Option<u32>,
+    #[serde(default)]
+    pub encoder_override: Option<String>,
+    #[serde(default)]
+    pub crf: Option<u8>,
+    #[serde(default)]
+    pub encoding_preset: Option<String>,
+    #[serde(default)]
+    pub audio_bitrate_kbps: Option<u32>,
+    #[serde(default)]
+    pub audio_crossfade_secs: Option<f64>,
+}
+
+impl Default for ExportRequest {
+    fn default() -> Self {
+        Self {
+            videos: Vec::new(),
+            audios: Vec::new(),
+            output_path: String::new(),
+            duration_mode: DurationMode::LoopVideos,
+            transition: TransitionType::Fade,
+            transition_duration: 1.0,
+            quality: QualityPreset::Standard1080p,
+            normalize_audio: true,
+            generate_chapters: true,
+            custom_width: None,
+            custom_height: None,
+            fps: None,
+            encoder_override: None,
+            crf: None,
+            encoding_preset: None,
+            audio_bitrate_kbps: None,
+            audio_crossfade_secs: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -238,6 +278,104 @@ impl VideoEncoder {
             }
             (VideoEncoder::Libx264, QualityPreset::Fast720p) => {
                 vec!["-c:v", "libx264", "-preset", "veryfast", "-crf", "25"]
+            }
+        }
+    }
+
+    pub fn build_args(
+        self,
+        quality: QualityPreset,
+        crf_override: Option<u8>,
+        preset_override: Option<&str>,
+    ) -> Vec<String> {
+        if crf_override.is_none() && preset_override.is_none() {
+            return self
+                .quality_args(quality)
+                .into_iter()
+                .map(str::to_string)
+                .collect();
+        }
+
+        let default_crf: u8 = match quality {
+            QualityPreset::Standard1080p => 23,
+            QualityPreset::High1080p => 19,
+            QualityPreset::Fast720p => 25,
+        };
+        let crf = crf_override.unwrap_or(default_crf).clamp(14, 35);
+        let crf_str = crf.to_string();
+
+        let preset_norm = match preset_override.unwrap_or("veryfast") {
+            "ultrafast" | "veryfast" | "fast" | "medium" | "slow" => {
+                preset_override.unwrap_or("veryfast")
+            }
+            _ => "veryfast",
+        };
+
+        match self {
+            VideoEncoder::Libx264 => vec![
+                "-c:v".to_string(),
+                "libx264".to_string(),
+                "-preset".to_string(),
+                preset_norm.to_string(),
+                "-crf".to_string(),
+                crf_str,
+            ],
+            VideoEncoder::Nvenc => {
+                let nv_preset = match preset_norm {
+                    "ultrafast" => "p1",
+                    "veryfast" => "p3",
+                    "fast" => "p4",
+                    "medium" => "p5",
+                    "slow" => "p6",
+                    _ => "p4",
+                };
+                vec![
+                    "-c:v".to_string(),
+                    "h264_nvenc".to_string(),
+                    "-preset".to_string(),
+                    nv_preset.to_string(),
+                    "-cq".to_string(),
+                    crf_str,
+                    "-b:v".to_string(),
+                    "0".to_string(),
+                ]
+            }
+            VideoEncoder::Qsv => {
+                let qsv_preset = match preset_norm {
+                    "ultrafast" | "veryfast" => "veryfast",
+                    "fast" => "faster",
+                    "medium" => "medium",
+                    "slow" => "slow",
+                    _ => "medium",
+                };
+                vec![
+                    "-c:v".to_string(),
+                    "h264_qsv".to_string(),
+                    "-preset".to_string(),
+                    qsv_preset.to_string(),
+                    "-global_quality".to_string(),
+                    crf_str,
+                ]
+            }
+            VideoEncoder::Amf => {
+                let amf_quality = match preset_norm {
+                    "ultrafast" | "veryfast" => "speed",
+                    "fast" | "medium" => "balanced",
+                    "slow" => "quality",
+                    _ => "balanced",
+                };
+                vec![
+                    "-c:v".to_string(),
+                    "h264_amf".to_string(),
+                    "-quality".to_string(),
+                    amf_quality.to_string(),
+                    "-rc".to_string(),
+                    "cqp".to_string(),
+                    "-qp_i".to_string(),
+                    crf_str.clone(),
+                    "-qp_p".to_string(),
+                    crf_str,
+                ]
             }
         }
     }
@@ -667,14 +805,58 @@ fn clamp_xfade(requested: f64, transition: TransitionType, prev_dur: f64, next_d
     }
 }
 
-fn clamp_audio_xfade(prev_dur: f64, next_dur: f64) -> f64 {
-    let d = AUDIO_XFADE_SECS
-        .min(prev_dur * 0.4)
-        .min(next_dur * 0.4);
+pub async fn resolve_requested_encoder(
+    ffmpeg: &Path,
+    encoder_override: Option<&str>,
+) -> VideoEncoder {
+    match encoder_override.map(str::trim) {
+        None | Some("") | Some("auto") => detect_video_encoder().await,
+        Some("libx264") => VideoEncoder::Libx264,
+        Some("h264_nvenc") => {
+            if probe_encoder(ffmpeg, VideoEncoder::Nvenc).await {
+                VideoEncoder::Nvenc
+            } else {
+                VideoEncoder::Libx264
+            }
+        }
+        Some("h264_qsv") => {
+            if probe_encoder(ffmpeg, VideoEncoder::Qsv).await {
+                VideoEncoder::Qsv
+            } else {
+                VideoEncoder::Libx264
+            }
+        }
+        Some("h264_amf") => {
+            if probe_encoder(ffmpeg, VideoEncoder::Amf).await {
+                VideoEncoder::Amf
+            } else {
+                VideoEncoder::Libx264
+            }
+        }
+        Some(_) => detect_video_encoder().await,
+    }
+}
+
+fn clamp_audio_xfade_with(base_secs: f64, prev_dur: f64, next_dur: f64) -> f64 {
+    let base = base_secs.clamp(0.0, 6.0);
+    if base < 0.1 {
+        return 0.0;
+    }
+    let d = base.min(prev_dur * 0.4).min(next_dur * 0.4);
     if d < 0.1 {
         0.0
     } else {
         d
+    }
+}
+
+fn resolve_target_dimensions(req: &ExportRequest) -> (u32, u32) {
+    if let (Some(w), Some(h)) = (req.custom_width, req.custom_height) {
+        let safe_w = (w.clamp(256, 7680)) & !1;
+        let safe_h = (h.clamp(256, 7680)) & !1;
+        (safe_w.max(256), safe_h.max(256))
+    } else {
+        req.quality.dimensions()
     }
 }
 
@@ -712,13 +894,22 @@ pub fn build_render_plan(req: &ExportRequest) -> Result<RenderPlan, String> {
     }
 
     // 1. Audio timeline & chapter start timestamps
+    let base_audio_xfade = req
+        .audio_crossfade_secs
+        .filter(|v| v.is_finite())
+        .unwrap_or(AUDIO_XFADE_SECS)
+        .clamp(0.0, 6.0);
     let mut chapter_entries: Vec<(f64, String)> = Vec::with_capacity(req.audios.len());
     let mut audio_xfades: Vec<f64> = Vec::with_capacity(req.audios.len().saturating_sub(1));
     let mut total_audio_dur = req.audios[0].duration_secs;
     chapter_entries.push((0.0, clean_track_title(&req.audios[0].name, 0)));
 
     for j in 1..req.audios.len() {
-        let cf = clamp_audio_xfade(req.audios[j - 1].duration_secs, req.audios[j].duration_secs);
+        let cf = clamp_audio_xfade_with(
+            base_audio_xfade,
+            req.audios[j - 1].duration_secs,
+            req.audios[j].duration_secs,
+        );
         audio_xfades.push(cf);
         let start = if cf >= 0.1 {
             (total_audio_dur - cf).max(0.0)
@@ -777,14 +968,15 @@ pub fn build_render_plan(req: &ExportRequest) -> Result<RenderPlan, String> {
     };
 
     // 3. Build FFmpeg filter_complex statements
-    let (width, height) = req.quality.dimensions();
+    let (width, height) = resolve_target_dimensions(req);
+    let target_fps = req.fps.unwrap_or(30).clamp(15, 120);
     let mut statements: Vec<String> = Vec::new();
 
     // Normalize every video clip before xfade/concat (original clip audio is ignored)
     let k = selected_videos.len();
     for i in 0..k {
         statements.push(format!(
-            "[{i}:v]scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black,fps=30,settb=AVTB,setsar=1,format=yuv420p,setpts=PTS-STARTPTS[v{i}]"
+            "[{i}:v]scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black,fps={target_fps},settb=AVTB,setsar=1,format=yuv420p,setpts=PTS-STARTPTS[v{i}]"
         ));
     }
 
@@ -1036,7 +1228,8 @@ where
         stage: "preparing".to_string(),
     });
 
-    let encoder = detect_video_encoder().await;
+    let encoder = resolve_requested_encoder(&ffmpeg, req.encoder_override.as_deref()).await;
+    let audio_bitrate = format!("{}k", req.audio_bitrate_kbps.unwrap_or(192).clamp(64, 320));
 
     let mut cmd = new_command(&ffmpeg);
     cmd.args(["-hide_banner", "-y", "-nostdin"]);
@@ -1056,12 +1249,12 @@ where
         "-map",
         "[aout]",
     ]);
-    cmd.args(encoder.quality_args(req.quality));
+    cmd.args(encoder.build_args(req.quality, req.crf, req.encoding_preset.as_deref()));
     cmd.args([
         "-c:a",
         "aac",
         "-b:a",
-        "192k",
+        &audio_bitrate,
         "-ar",
         "48000",
         "-ac",
@@ -1571,6 +1764,7 @@ mod tests {
             quality: QualityPreset::Standard1080p,
             normalize_audio: true,
             generate_chapters: true,
+            ..Default::default()
         };
         let plan = build_render_plan(&req).unwrap();
         assert_eq!(plan.video_inputs.len(), 1);
@@ -1597,6 +1791,7 @@ mod tests {
             quality: QualityPreset::Fast720p,
             normalize_audio: true,
             generate_chapters: true,
+            ..Default::default()
         };
         let plan = build_render_plan(&req).unwrap();
         assert!(plan.video_inputs.len() >= 4);
@@ -1621,6 +1816,7 @@ mod tests {
             quality: QualityPreset::High1080p,
             normalize_audio: false,
             generate_chapters: false,
+            ..Default::default()
         };
         let plan_cut = build_render_plan(&req_cut).unwrap();
         assert!((plan_cut.target_duration_secs - 7.0).abs() < 0.01);
@@ -1762,6 +1958,7 @@ mod tests {
             quality: QualityPreset::Fast720p,
             normalize_audio: true,
             generate_chapters: true,
+            ..Default::default()
         };
 
         let res_loop = run_export_with_progress(req_loop, rx_loop, |evt| {
@@ -1823,6 +2020,7 @@ mod tests {
             quality: QualityPreset::Fast720p,
             normalize_audio: false,
             generate_chapters: false,
+            ..Default::default()
         };
 
         let res_cut = run_export_with_progress(req_cut, rx_cut, |_| {})
@@ -1852,6 +2050,7 @@ mod tests {
             quality: QualityPreset::Fast720p,
             normalize_audio: false,
             generate_chapters: false,
+            ..Default::default()
         };
         let res_cancel = run_export_with_progress(req_cancel, rx_cancel, |_| {})
             .await
@@ -1942,6 +2141,7 @@ mod tests {
                 quality: QualityPreset::Fast720p,
                 normalize_audio: true,
                 generate_chapters: true,
+                ..Default::default()
             },
             rx1,
             |_| {},
@@ -1972,6 +2172,7 @@ mod tests {
                 quality: QualityPreset::Fast720p,
                 normalize_audio: true,
                 generate_chapters: true,
+                ..Default::default()
             },
             rx2,
             |_| {},
@@ -2029,6 +2230,7 @@ mod tests {
                 quality: QualityPreset::Fast720p,
                 normalize_audio: false,
                 generate_chapters: false,
+                ..Default::default()
             },
             rx,
             |_| {},
@@ -2092,6 +2294,7 @@ mod tests {
                 quality: QualityPreset::Standard1080p,
                 normalize_audio: true,
                 generate_chapters: true,
+                ..Default::default()
             },
             rx,
             |evt| {
@@ -2178,5 +2381,137 @@ mod tests {
         assert_eq!(dropped_files.video_paths.len(), 1);
         assert_eq!(dropped_files.audio_paths.len(), 0);
         assert_eq!(dropped_files.unsupported_count, 1);
+    }
+
+    #[test]
+    fn test_build_render_plan_advanced_overrides() {
+        let req_custom = ExportRequest {
+            videos: vec![sample_video("v1.mp4", 6.0)],
+            audios: vec![
+                sample_audio("a1.mp3", "One.mp3", 10.0),
+                sample_audio("a2.mp3", "Two.mp3", 10.0),
+            ],
+            output_path: "out.mp4".to_string(),
+            duration_mode: DurationMode::LoopVideos,
+            transition: TransitionType::Fade,
+            transition_duration: 1.0,
+            quality: QualityPreset::Standard1080p,
+            normalize_audio: true,
+            generate_chapters: true,
+            custom_width: Some(2561), // Odd -> rounded down to even 2560
+            custom_height: Some(1441), // Odd -> rounded down to even 1440
+            fps: Some(60),
+            encoder_override: Some("libx264".to_string()),
+            crf: Some(18),
+            encoding_preset: Some("medium".to_string()),
+            audio_bitrate_kbps: Some(256),
+            audio_crossfade_secs: Some(3.0),
+        };
+
+        let plan = build_render_plan(&req_custom).unwrap();
+        assert!(plan.filter_script.contains("scale=2560:1440"));
+        assert!(plan.filter_script.contains("fps=60,settb=AVTB,setsar=1,format=yuv420p"));
+        assert!(plan.filter_script.contains("acrossfade=d=3.000"));
+        assert!((plan.target_duration_secs - 17.0).abs() < 0.01);
+        assert!((plan.chapter_entries[1].0 - 7.0).abs() < 0.01);
+
+        let req_no_xfade = ExportRequest {
+            audio_crossfade_secs: Some(0.0),
+            ..req_custom
+        };
+        let plan_no_xfade = build_render_plan(&req_no_xfade).unwrap();
+        assert!(plan_no_xfade.filter_script.contains("concat=n=2:v=0:a=1"));
+        assert!(!plan_no_xfade.filter_script.contains("acrossfade="));
+        assert!((plan_no_xfade.target_duration_secs - 20.0).abs() < 0.01);
+
+        assert_eq!(
+            VideoEncoder::Libx264.build_args(QualityPreset::Standard1080p, Some(18), Some("slow")),
+            vec!["-c:v", "libx264", "-preset", "slow", "-crf", "18"]
+        );
+        assert_eq!(
+            VideoEncoder::Nvenc.build_args(QualityPreset::Standard1080p, Some(20), Some("fast")),
+            vec!["-c:v", "h264_nvenc", "-preset", "p4", "-cq", "20", "-b:v", "0"]
+        );
+        assert_eq!(
+            VideoEncoder::Qsv.build_args(QualityPreset::Standard1080p, Some(21), Some("medium")),
+            vec!["-c:v", "h264_qsv", "-preset", "medium", "-global_quality", "21"]
+        );
+        assert_eq!(
+            VideoEncoder::Amf.build_args(QualityPreset::Standard1080p, Some(22), Some("ultrafast")),
+            vec!["-c:v", "h264_amf", "-quality", "speed", "-rc", "cqp", "-qp_i", "22", "-qp_p", "22"]
+        );
+    }
+
+    #[tokio::test]
+    async fn test_real_advanced_export_and_encoder_fallback() {
+        let ffmpeg = resolve_sidecar_path("ffmpeg").unwrap();
+        let (temp_dir, _guard) = make_temp_test_dir("advanced");
+
+        let v1 = temp_dir.join("clip.mp4");
+        let a1 = temp_dir.join("song1.m4a");
+        let a2 = temp_dir.join("song2.m4a");
+        gen_sample_video(&ffmpeg, &v1, "480x270", "blue", "2").await;
+        gen_sample_audio(&ffmpeg, &a1, "440", "2").await;
+        gen_sample_audio(&ffmpeg, &a2, "520", "2").await;
+
+        let iv = inspect_video_internal(&v1.to_string_lossy()).await.unwrap();
+        let ia1 = inspect_audio_internal(&a1.to_string_lossy()).await.unwrap();
+        let ia2 = inspect_audio_internal(&a2.to_string_lossy()).await.unwrap();
+        if let Some(ref t) = iv.thumbnail_path {
+            let _ = std::fs::remove_file(t);
+        }
+
+        let out = temp_dir.join("advanced_out.mp4");
+        let (_tx, rx) = oneshot::channel();
+        let res = run_export_with_progress(
+            ExportRequest {
+                videos: vec![sample_video(&v1.to_string_lossy(), iv.duration_secs)],
+                audios: vec![
+                    sample_audio(&a1.to_string_lossy(), &ia1.file_name, ia1.duration_secs),
+                    sample_audio(&a2.to_string_lossy(), &ia2.file_name, ia2.duration_secs),
+                ],
+                output_path: out.to_string_lossy().to_string(),
+                duration_mode: DurationMode::LoopVideos,
+                transition: TransitionType::Fade,
+                transition_duration: 0.5,
+                quality: QualityPreset::Standard1080p,
+                normalize_audio: false,
+                generate_chapters: false,
+                custom_width: Some(640),
+                custom_height: Some(360),
+                fps: Some(24),
+                encoder_override: Some("h264_nvenc".to_string()), // Falls back safely to libx264 if NVENC fails
+                crf: Some(26),
+                encoding_preset: Some("ultrafast".to_string()),
+                audio_bitrate_kbps: Some(128),
+                audio_crossfade_secs: Some(0.0),
+            },
+            rx,
+            |_| {},
+        )
+        .await
+        .expect("advanced export with encoder fallback should succeed");
+
+        assert!(!res.cancelled);
+        let probed = run_ffprobe_json(
+            &out.to_string_lossy(),
+            "format=duration:stream=width,height,codec_type",
+        )
+        .await
+        .unwrap();
+        let dur: f64 = probed.format.unwrap().duration.unwrap().parse().unwrap();
+        let v_stream = probed
+            .streams
+            .unwrap()
+            .into_iter()
+            .find(|s| s.codec_type.as_deref() == Some("video"))
+            .unwrap();
+        assert_eq!(v_stream.width, Some(640));
+        assert_eq!(v_stream.height, Some(360));
+        println!(
+            "Advanced export encoder={} size=640x360 dur={dur:.2}s (expected ~{:.2}s)",
+            res.encoder_used, res.duration_secs
+        );
+        assert!((dur - 4.0).abs() < 0.4);
     }
 }

@@ -23,24 +23,30 @@ clipfuse/
 ├── src/
 │   ├── components/
 │   │   ├── AppLogo.tsx             # React SVG component matching assets/icon.svg (useId)
-│   │   ├── Header.tsx              # App logo/title + Modo oscuro toggle
-│   │   ├── VideoPanel.tsx          # Sortable video list, thumbnails, shuffle, add files/folder
-│   │   ├── MusicPanel.tsx          # Sortable music list, track index, durations
-│   │   ├── SettingsPanel.tsx       # Duration comparison, presets, toggles, primary Export CTA
-│   │   └── ExportModal.tsx         # Progress/ETA/cancel, done ("Abrir carpeta del video"), error
+│   │   ├── ConfirmResetModal.tsx   # Lightweight confirmation dialog for "Nuevo proyecto"
+│   │   ├── ExportModal.tsx         # Progress/ETA/cancel, done ("Abrir carpeta del video"), error
+│   │   ├── Header.tsx              # App logo/title + "Nuevo proyecto" + "Ajustes" gear button
+│   │   ├── MusicPanel.tsx          # Sortable music list, track index, durations, shuffle
+│   │   ├── ProfilesDropdown.tsx    # Load/save/update/delete render profiles next to "Opciones"
+│   │   ├── SettingsModal.tsx       # Appearance (Claro/Oscuro), Modo avanzado toggle, session mode
+│   │   ├── SettingsPanel.tsx       # Duration comparison, profiles, Simple/Advanced render controls
+│   │   └── VideoPanel.tsx          # Sortable video list, thumbnails, shuffle, add files/folder
 │   ├── constants/
-│   │   └── app.ts                  # Single source of truth for APP_NAME & APP_SUBTITLE
+│   │   ├── app.ts                  # Single source of truth for APP_NAME & APP_SUBTITLE
+│   │   └── profiles.ts             # Built-in profiles (Estándar/Alta 1080p, Rápido 720p) & helpers
 │   ├── hooks/
-│   │   └── useSettings.ts          # localStorage persistence (clipfuse.settings.v1) + dark mode
+│   │   ├── useProfiles.ts          # Custom profiles persisted in localStorage (clipfuse.profiles.v1)
+│   │   └── useSettings.ts          # Settings persisted in localStorage (clipfuse.settings.v2)
 │   ├── services/
 │   │   └── tauriBridge.ts          # Typed wrappers for dialogs, opener, drag-drop, IPC, events
 │   ├── types/
-│   │   └── media.ts                # Frontend mirrors of Rust camelCase IPC types
+│   │   └── media.ts                # Frontend mirrors of Rust camelCase IPC & profile types
 │   ├── utils/
 │   │   ├── format.ts               # Duration/ETA formatting & transition/crossfade math
-│   │   └── list.ts                 # moveItemByIndex & Fisher-Yates shuffleArray
-│   ├── App.tsx                     # Single-screen 3-column UI + Tauri v2 integration
-│   ├── index.css                   # Tailwind CSS v4 entry, dark variant, base accessibility CSS
+│   │   ├── list.ts                 # moveItemByIndex & Fisher-Yates shuffleArray
+│   │   └── sessionStorage.ts       # Session media path persistence (clipfuse.session.v1)
+│   ├── App.tsx                     # Single-screen 3-column UI + Tauri v2 integration + session restore
+│   ├── index.css                   # Tailwind CSS v4 entry, dark variant, color-scheme, accessibility CSS
 │   ├── main.tsx                    # React root mount
 │   └── vite-env.d.ts               # Vite client types
 ├── src-tauri/
@@ -52,7 +58,7 @@ clipfuse/
 │   │   └── default.json            # Tauri v2 permissions (shell sidecars, dialog, fs, opener)
 │   ├── icons/                      # Generated .ico, .icns, and PNG sizes via `tauri icon`
 │   ├── src/
-│   │   ├── ffmpeg.rs               # Complete FFmpeg/FFprobe video engine + 12 unit/integration tests
+│   │   ├── ffmpeg.rs               # Complete FFmpeg/FFprobe video engine + 14 unit/integration tests
 │   │   ├── lib.rs                  # Tauri builder, ExportManager state, plugins, 9 commands
 │   │   └── main.rs                 # Windows entry point (windows_subsystem = "windows" in release)
 │   ├── build.rs                    # tauri_build::build()
@@ -81,7 +87,7 @@ clipfuse/
 | Typecheck + build frontend | `npm run build` |
 | Check Rust backend | `cargo check --manifest-path src-tauri/Cargo.toml` |
 | Build Rust backend | `cargo build --manifest-path src-tauri/Cargo.toml` |
-| Run all 12 Rust + FFmpeg tests | `cargo test --manifest-path src-tauri/Cargo.toml -- --nocapture` |
+| Run all 14 Rust + FFmpeg tests | `cargo test --manifest-path src-tauri/Cargo.toml -- --nocapture` |
 | Run desktop app in dev | `npm run tauri dev` |
 | Build standalone `.exe`/installer | `npx tauri build` |
 
@@ -103,9 +109,9 @@ All structs serialize with `#[serde(rename_all = "camelCase")]`.
 **Events emitted:**
 - `"export-progress"` → `ExportProgressEvent` (`{ percent, currentSecs, totalSecs, etaSecs, stage }`), throttled ~150ms.
 
-**Test coverage (`cargo test` — 12 passing, 0 failed):**
-- 7 unit tests: chapter timestamps, chapters `.txt` builder, progress/speed parsers, render plans (single clip/track, loop + `xfade`, cut + `fadeblack` + 3s fade-out, `none`/`concat`), short-clip transition clamping.
-- 5 real FFmpeg/FFprobe integration tests: full loop/cut + thumbnail + chapters pipeline, single video + single track, mixed aspect ratios/FPS with embedded clip audio stripped, mid-render cancellation (kills FFmpeg, removes partial `.mp4`, skips `.txt`), and missing/corrupt file handling with friendly Spanish messages + `resolve_dropped_paths`.
+**Test coverage (`cargo test` — 14 passing, 0 failed):**
+- 8 unit tests: chapter timestamps, chapters `.txt` builder, progress/speed parsers, render plans (single clip/track, loop + `xfade`, cut + `fadeblack` + 3s fade-out, `none`/`concat`, advanced resolution/FPS/crossfade/CRF/preset overrides), short-clip transition clamping.
+- 6 real FFmpeg/FFprobe integration tests: full loop/cut + thumbnail + chapters pipeline, single video + single track, mixed aspect ratios/FPS with embedded clip audio stripped, mid-render cancellation (kills FFmpeg, removes partial `.mp4`, skips `.txt`), missing/corrupt file handling with friendly Spanish messages + `resolve_dropped_paths`, and real advanced export (`640x360`, 24 FPS, custom CRF/preset/bitrate/crossfade, forced GPU encoder safe fallback to `libx264`).
 
 ## 5. FFmpeg Sidecar Setup & Build Notes
 
@@ -165,9 +171,12 @@ Both are declared in `src-tauri/tauri.conf.json` (`"externalBin": ["binaries/ffm
 
 ## 8. Strict UI/UX Rules
 
-1. **100% natural Spanish, zero technical jargon:** Never show `xfade`, `NVENC`, `bitrate`, `yuv420p`, `loudnorm`, `ffprobe`, `ffmpeg`, `codec`, or `moov atom` in user-facing UI/error strings.
-2. **Single screen, no hidden menus:** Clean 3-column layout (`Videos` | `Música` | `Opciones`).
-3. **Visual hierarchy:** One dominant primary CTA button (**"Exportar video"**); secondary actions stay subtle.
-4. **Accessibility:** Clean light theme (+ optional **Modo oscuro** toggle), WCAG AA contrast, base font size ≥ 14px, interactive button height ≥ 40–44px.
-5. **Smart defaults (persisted):** *"Fundido suave"*, `1s`, *"1080p Estándar"*, volume normalization & crossfade **ON**, YouTube chapters `.txt` **ON**, loop videos **ON**.
+1. **100% natural Spanish, zero technical jargon in Simple Mode:** Never show `xfade`, `NVENC`, `bitrate`, `yuv420p`, `loudnorm`, `ffprobe`, `ffmpeg`, `codec`, or `moov atom` in Simple Mode UI or error strings. Technical render controls (Resolución, FPS, Codificador, CRF/Preset, Audio bitrate/crossfade) are ONLY revealed when the user explicitly turns on **Mostrar ajustes avanzados de renderizado** inside the **Ajustes** modal.
+2. **Single screen, no hidden menus:** Clean 3-column layout (`Videos` | `Música` | `Opciones`), with a clean **Ajustes** modal (Apariencia, Modo avanzado, Sesión al cerrar), a quick **Nuevo proyecto** reset action in the header, and a **Profiles** dropdown right next to **Opciones**.
+3. **Visual hierarchy:** One dominant primary CTA button (**"Exportar video"**); secondary actions (shuffle in Videos & Música, clear, reset, profiles) stay subtle.
+4. **Accessibility & Dark-Mode Contrast Rules:** Clean light theme default (`Claro`) + `Oscuro` theme in Ajustes, WCAG AA contrast across default, hover, focus-visible, active, and selected states. **Never** use `hover:bg-slate-50` or `hover:bg-white` without an explicit `dark:hover:bg-slate-800` (or equivalent dark surface) override; use `dark:bg-indigo-500/20 dark:border-indigo-400 dark:text-white` for selected cards and `color-scheme: dark` on `html.dark` for native selects/ranges. Base font size ≥ 14px, interactive button height ≥ 40–44px.
+5. **Smart defaults & persistence (`localStorage`):**
+   - `clipfuse.settings.v2`: *"Fundido suave"*, `1s`, *"1080p Estándar"*, volume normalization & crossfade **ON**, YouTube chapters `.txt` **ON**, loop videos **ON**, theme `light`, `advancedMode: false`, `startupBehavior: "resume"`.
+   - `clipfuse.profiles.v1`: Custom user profiles alongside 3 protected built-in presets (*Estándar 1080p*, *Alta calidad 1080p*, *Rápido 720p*).
+   - `clipfuse.session.v1`: Saves active video/audio paths when `"Continuar donde lo dejé"` is enabled and restores them on startup, skipping missing/deleted files gracefully.
 6. **Error prevention & feedback:** Disabled **"Exportar video"** with explanation underneath when media is missing; loading banners + skeletons; progress modal with real %, ETA, and red **"Cancelar"**; completion view with prominent **"Abrir carpeta del video"**.

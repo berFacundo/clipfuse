@@ -1,13 +1,20 @@
-import { Moon, Sun } from "lucide-react";
+import { RotateCcw, Settings } from "lucide-react";
 import { APP_NAME, APP_SUBTITLE } from "../constants/app";
 import { AppLogo } from "./AppLogo";
 
 interface HeaderProps {
-  darkMode: boolean;
-  onToggleDarkMode: () => void;
+  hasMedia: boolean;
+  isExporting: boolean;
+  onResetProject: () => void;
+  onOpenSettings: () => void;
 }
 
-export function Header({ darkMode, onToggleDarkMode }: HeaderProps) {
+export function Header({
+  hasMedia,
+  isExporting,
+  onResetProject,
+  onOpenSettings,
+}: HeaderProps) {
   return (
     <header className="flex shrink-0 items-center justify-between gap-4 border-b border-slate-200 bg-white px-5 py-3 shadow-xs transition-colors dark:border-slate-800 dark:bg-slate-900">
       <div className="flex min-w-0 items-center gap-3">
@@ -22,25 +29,28 @@ export function Header({ darkMode, onToggleDarkMode }: HeaderProps) {
         </div>
       </div>
 
-      <button
-        type="button"
-        onClick={onToggleDarkMode}
-        aria-pressed={darkMode}
-        aria-label={darkMode ? "Cambiar a modo claro" : "Cambiar a modo oscuro"}
-        className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-2 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-      >
-        {darkMode ? (
-          <>
-            <Sun className="h-4 w-4 text-amber-400" aria-hidden="true" />
-            <span>Modo claro</span>
-          </>
-        ) : (
-          <>
-            <Moon className="h-4 w-4 text-indigo-600" aria-hidden="true" />
-            <span>Modo oscuro</span>
-          </>
-        )}
-      </button>
+      <div className="flex shrink-0 items-center gap-2">
+        <button
+          type="button"
+          onClick={onResetProject}
+          disabled={!hasMedia || isExporting}
+          aria-label="Empezar un nuevo proyecto"
+          className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-medium text-slate-700 transition-colors hover:border-slate-400 hover:bg-slate-100 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-45 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-slate-500 dark:hover:bg-slate-700 dark:hover:text-white"
+        >
+          <RotateCcw className="h-4 w-4" aria-hidden="true" />
+          <span>Nuevo proyecto</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenSettings}
+          aria-label="Abrir ajustes"
+          className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm font-semibold text-slate-800 transition-colors hover:border-slate-400 hover:bg-slate-100 hover:text-slate-950 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:border-slate-500 dark:hover:bg-slate-700 dark:hover:text-white"
+        >
+          <Settings className="h-4 w-4 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
+          <span>Ajustes</span>
+        </button>
+      </div>
     </header>
   );
 }

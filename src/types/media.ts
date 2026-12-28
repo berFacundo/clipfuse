@@ -44,6 +44,14 @@ export interface ExportRequest {
   quality: QualityPreset;
   normalizeAudio: boolean;
   generateChapters: boolean;
+  customWidth?: number;
+  customHeight?: number;
+  fps?: number;
+  encoderOverride?: EncoderPreference;
+  crf?: number;
+  encodingPreset?: EncodingPreset;
+  audioBitrateKbps?: AudioBitrateKbps;
+  audioCrossfadeSecs?: number;
 }
 
 export interface VideoItem {
@@ -64,19 +72,50 @@ export interface AudioItem {
   durationSecs: number;
 }
 
+export type ThemeId = "light" | "dark";
+export type StartupBehavior = "resume" | "fresh";
+
 export type DurationMode = "loopVideos" | "cutMusic";
 export type TransitionType = "fade" | "fadeBlack" | "slide" | "none";
 export type TransitionDuration = 0.5 | 1 | 1.5;
 export type QualityPreset = "standard1080p" | "high1080p" | "fast720p";
 
-export interface AppSettings {
+export type ResolutionPreset = "720p" | "1080p" | "1440p" | "4k" | "custom";
+export type VideoFps = 24 | 30 | 60;
+export type EncoderPreference = "auto" | "libx264" | "h264_nvenc" | "h264_qsv" | "h264_amf";
+export type EncodingPreset = "ultrafast" | "veryfast" | "fast" | "medium" | "slow";
+export type AudioBitrateKbps = 128 | 192 | 256 | 320;
+
+export interface RenderProfileConfig {
   durationMode: DurationMode;
   transition: TransitionType;
   transitionDuration: TransitionDuration;
   quality: QualityPreset;
   normalizeAudio: boolean;
   generateChapters: boolean;
-  darkMode: boolean;
+  resolutionPreset: ResolutionPreset;
+  customWidth: number;
+  customHeight: number;
+  fps: VideoFps;
+  encoder: EncoderPreference;
+  crf: number;
+  encodingPreset: EncodingPreset;
+  audioBitrateKbps: AudioBitrateKbps;
+  audioCrossfadeSecs: number;
+}
+
+export interface RenderProfile {
+  id: string;
+  name: string;
+  builtIn: boolean;
+  config: RenderProfileConfig;
+}
+
+export interface AppSettings extends RenderProfileConfig {
+  theme: ThemeId;
+  advancedMode: boolean;
+  startupBehavior: StartupBehavior;
+  activeProfileId: string | null;
 }
 
 export type ExportStage = "idle" | "preparing" | "encoding" | "done" | "cancelled" | "error";

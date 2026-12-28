@@ -158,7 +158,7 @@ export function ExportModal({ state, onCancel, onOpenFolder, onClose }: ExportMo
             <button
               type="button"
               onClick={onClose}
-              className="inline-flex h-11 w-full cursor-pointer items-center justify-center rounded-xl bg-slate-900 px-4 text-sm font-semibold text-white transition-colors hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white"
+              className="inline-flex h-11 w-full cursor-pointer items-center justify-center rounded-xl bg-slate-900 px-4 text-sm font-semibold text-white transition-colors hover:bg-slate-800 dark:bg-slate-200 dark:text-slate-950 dark:hover:bg-white"
             >
               Volver
             </button>
@@ -186,7 +186,7 @@ export function ExportModal({ state, onCancel, onOpenFolder, onClose }: ExportMo
             <button
               type="button"
               onClick={onClose}
-              className="inline-flex h-11 w-full cursor-pointer items-center justify-center rounded-xl bg-slate-900 px-4 text-sm font-semibold text-white transition-colors hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white"
+              className="inline-flex h-11 w-full cursor-pointer items-center justify-center rounded-xl bg-slate-900 px-4 text-sm font-semibold text-white transition-colors hover:bg-slate-800 dark:bg-slate-200 dark:text-slate-950 dark:hover:bg-white"
             >
               Cerrar
             </button>

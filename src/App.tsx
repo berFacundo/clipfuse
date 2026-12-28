@@ -1,10 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, X } from "lucide-react";
+import { ConfirmResetModal } from "./components/ConfirmResetModal";
 import { ExportModal } from "./components/ExportModal";
 import { Header } from "./components/Header";
 import { MusicPanel } from "./components/MusicPanel";
+import { SettingsModal } from "./components/SettingsModal";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { VideoPanel } from "./components/VideoPanel";
+import {
+  extractProfileConfig,
+  resolveDimensionsFromSettings,
+} from "./constants/profiles";
+import { useProfiles } from "./hooks/useProfiles";
 import { useSettings } from "./hooks/useSettings";
 import {
   cancelExport,
@@ -29,6 +36,7 @@ import {
   type AudioItem,
   type ExportModalState,
   type MediaInfo,
+  type RenderProfile,
   type VideoItem,
 } from "./types/media";
 import {
@@ -37,6 +45,11 @@ import {
   stripFileExtension,
 } from "./utils/format";
 import { moveItemByIndex, shuffleArray } from "./utils/list";
+import {
+  clearSavedSession,
+  loadSavedSession,
+  saveSession,
+} from "./utils/sessionStorage";
 
 function makeItemId(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -90,10 +103,14 @@ function extractFriendlyError(err: unknown, fallback: string): string {
 }
 
 export default function App() {
-  const { settings, updateSetting, toggleDarkMode } = useSettings();
+  const { settings, updateSetting, selectSimpleQuality, applyProfileConfig } =
+    useSettings();
+  const { profiles, saveNewProfile, updateCustomProfile, deleteCustomProfile } =
+    useProfiles();
 
   const videoPanelRef = useRef<HTMLElement | null>(null);
   const musicPanelRef = useRef<HTMLElement | null>(null);
+  const sessionRestoredRef = useRef(false);
 
   const [videos, setVideos] = useState<VideoItem[]>([]);
   const [audios, setAudios] = useState<AudioItem[]>([]);
@@ -101,8 +118,12 @@ export default function App() {
   const [loadingAudios, setLoadingAudios] = useState(false);
   const [videoDragOver, setVideoDragOver] = useState(false);
   const [audioDragOver, setAudioDragOver] = useState(false);
-  const [exportState, setExportState] = useState<ExportModalState>(INITIAL_EXPORT_MODAL_STATE);
+  const [exportState, setExportState] = useState<ExportModalState>(
+    INITIAL_EXPORT_MODAL_STATE
+  );
   const [notice, setNotice] = useState<string | null>(null);
+  const [settingsModalOpen, setSettingsModalOpen] = useState(false);
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
 
   const totalVideoSecs = useMemo(
     () =>
@@ -110,10 +131,14 @@ export default function App() {
     [videos, settings.transition, settings.transitionDuration]
   );
 
-  const totalAudioSecs = useMemo(() => computeTotalAudioDuration(audios), [audios]);
+  const totalAudioSecs = useMemo(
+    () => computeTotalAudioDuration(audios, settings.audioCrossfadeSecs),
+    [audios, settings.audioCrossfadeSecs]
+  );
 
   const isExporting =
     exportState.stage === "preparing" || exportState.stage === "encoding";
+  const hasMedia = videos.length > 0 || audios.length > 0;
 
   const showNotice = useCallback((message: string) => {
     setNotice(message);
@@ -139,7 +164,9 @@ export default function App() {
           );
         }
       } catch (err) {
-        showNotice(extractFriendlyError(err, "No se pudieron cargar los videos seleccionados."));
+        showNotice(
+          extractFriendlyError(err, "No se pudieron cargar los videos seleccionados.")
+        );
       } finally {
         setLoadingVideos(false);
       }
@@ -176,6 +203,96 @@ export default function App() {
     },
     [showNotice]
   );
+
+  // Restore saved session on launch if "Continuar donde lo dejé" is active
+  useEffect(() => {
+    if (sessionRestoredRef.current) {
+      return;
+    }
+    sessionRestoredRef.current = true;
+
+    if (settings.startupBehavior !== "resume") {
+      clearSavedSession();
+      return;
+    }
+
+    if (!isTauriRuntime()) {
+      return;
+    }
+
+    const saved = loadSavedSession();
+    if (saved.videoPaths.length === 0 && saved.audioPaths.length === 0) {
+      return;
+    }
+
+    let cancelled = false;
+    void (async () => {
+      let skippedCount = 0;
+
+      if (saved.videoPaths.length > 0) {
+        setLoadingVideos(true);
+        try {
+          const res = await inspectVideos(saved.videoPaths);
+          if (!cancelled) {
+            setVideos(res.items.map(toVideoItem));
+            skippedCount += res.errors.length;
+          }
+        } catch {
+          skippedCount += saved.videoPaths.length;
+        } finally {
+          if (!cancelled) {
+            setLoadingVideos(false);
+          }
+        }
+      }
+
+      if (saved.audioPaths.length > 0) {
+        setLoadingAudios(true);
+        try {
+          const res = await inspectAudios(saved.audioPaths);
+          if (!cancelled) {
+            setAudios(res.items.map(toAudioItem));
+            skippedCount += res.errors.length;
+          }
+        } catch {
+          skippedCount += saved.audioPaths.length;
+        } finally {
+          if (!cancelled) {
+            setLoadingAudios(false);
+          }
+        }
+      }
+
+      if (!cancelled && skippedCount > 0) {
+        showNotice(
+          skippedCount === 1
+            ? "Se restauró tu sesión anterior (se omitió 1 archivo que ya no estaba disponible)."
+            : `Se restauró tu sesión anterior (se omitieron ${skippedCount} archivos que ya no estaban disponibles).`
+        );
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+    // Run once on startup using initial startupBehavior
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Persist current session whenever lists or startupBehavior change
+  useEffect(() => {
+    if (loadingVideos || loadingAudios) {
+      return;
+    }
+    if (settings.startupBehavior === "resume") {
+      saveSession(
+        videos.map((v) => v.path),
+        audios.map((a) => a.path)
+      );
+    } else {
+      clearSavedSession();
+    }
+  }, [audios, loadingAudios, loadingVideos, settings.startupBehavior, videos]);
 
   // Silent encoder warm-up + progress & native drag-drop listeners
   useEffect(() => {
@@ -264,10 +381,7 @@ export default function App() {
             }
             await Promise.all(tasks);
 
-            if (
-              resolved.videoPaths.length === 0 &&
-              resolved.audioPaths.length === 0
-            ) {
+            if (resolved.videoPaths.length === 0 && resolved.audioPaths.length === 0) {
               showNotice(
                 "No se encontraron videos ni canciones compatibles en lo que arrastraste."
               );
@@ -365,6 +479,10 @@ export default function App() {
     setVideos((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
+  const handleShuffleAudios = useCallback(() => {
+    setAudios((prev) => shuffleArray(prev));
+  }, []);
+
   const handleClearAudios = useCallback(() => {
     setAudios([]);
   }, []);
@@ -376,6 +494,56 @@ export default function App() {
   const handleRemoveAudio = useCallback((id: string) => {
     setAudios((prev) => prev.filter((item) => item.id !== id));
   }, []);
+
+  const handleRequestResetProject = useCallback(() => {
+    if (!hasMedia || isExporting) {
+      return;
+    }
+    setConfirmResetOpen(true);
+  }, [hasMedia, isExporting]);
+
+  const handleConfirmResetProject = useCallback(() => {
+    setVideos([]);
+    setAudios([]);
+    setNotice(null);
+    clearSavedSession();
+    setConfirmResetOpen(false);
+  }, []);
+
+  const handleSelectProfile = useCallback(
+    (profile: RenderProfile) => {
+      applyProfileConfig(profile.id, profile.config);
+    },
+    [applyProfileConfig]
+  );
+
+  const handleSaveNewProfile = useCallback(
+    (name: string) => {
+      const created = saveNewProfile(name, extractProfileConfig(settings));
+      if (created) {
+        updateSetting("activeProfileId", created.id);
+      }
+    },
+    [saveNewProfile, settings, updateSetting]
+  );
+
+  const handleUpdateCustomProfile = useCallback(
+    (id: string) => {
+      updateCustomProfile(id, extractProfileConfig(settings));
+      updateSetting("activeProfileId", id);
+    },
+    [settings, updateCustomProfile, updateSetting]
+  );
+
+  const handleDeleteProfile = useCallback(
+    (id: string) => {
+      deleteCustomProfile(id);
+      if (settings.activeProfileId === id) {
+        updateSetting("activeProfileId", null);
+      }
+    },
+    [deleteCustomProfile, settings.activeProfileId, updateSetting]
+  );
 
   const handleExport = useCallback(async () => {
     if (videos.length === 0 || audios.length === 0 || isExporting) {
@@ -407,6 +575,8 @@ export default function App() {
         errorMessage: null,
       });
 
+      const dims = resolveDimensionsFromSettings(settings);
+
       const result = await startExport({
         videos: videos.map((v) => ({
           path: v.path,
@@ -424,6 +594,14 @@ export default function App() {
         quality: settings.quality,
         normalizeAudio: settings.normalizeAudio,
         generateChapters: settings.generateChapters,
+        customWidth: dims.width,
+        customHeight: dims.height,
+        fps: settings.fps,
+        encoderOverride: settings.encoder,
+        crf: settings.crf,
+        encodingPreset: settings.encodingPreset,
+        audioBitrateKbps: settings.audioBitrateKbps,
+        audioCrossfadeSecs: settings.audioCrossfadeSecs,
       });
 
       if (result.cancelled) {
@@ -493,7 +671,12 @@ export default function App() {
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-slate-100 text-slate-900 transition-colors dark:bg-slate-950 dark:text-slate-100">
-      <Header darkMode={settings.darkMode} onToggleDarkMode={toggleDarkMode} />
+      <Header
+        hasMedia={hasMedia}
+        isExporting={isExporting}
+        onResetProject={handleRequestResetProject}
+        onOpenSettings={() => setSettingsModalOpen(true)}
+      />
 
       {notice && (
         <div
@@ -518,7 +701,7 @@ export default function App() {
         </div>
       )}
 
-      <main className="grid min-h-0 flex-1 grid-cols-1 gap-4 p-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_370px]">
+      <main className="grid min-h-0 flex-1 grid-cols-1 gap-4 p-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_390px]">
         <VideoPanel
           containerRef={videoPanelRef}
           videos={videos}
@@ -540,6 +723,7 @@ export default function App() {
           isLoading={loadingAudios}
           isDragOver={audioDragOver}
           onAddAudios={handleAddAudios}
+          onShuffle={handleShuffleAudios}
           onClear={handleClearAudios}
           onMove={handleMoveAudio}
           onRemove={handleRemoveAudio}
@@ -547,6 +731,7 @@ export default function App() {
 
         <SettingsPanel
           settings={settings}
+          profiles={profiles}
           videoCount={videos.length}
           audioCount={audios.length}
           totalVideoSecs={totalVideoSecs}
@@ -554,9 +739,29 @@ export default function App() {
           isLoadingMedia={loadingVideos || loadingAudios}
           isExporting={isExporting}
           onUpdateSetting={updateSetting}
+          onSelectSimpleQuality={selectSimpleQuality}
+          onSelectProfile={handleSelectProfile}
+          onSaveNewProfile={handleSaveNewProfile}
+          onUpdateCustomProfile={handleUpdateCustomProfile}
+          onDeleteProfile={handleDeleteProfile}
           onExport={handleExport}
         />
       </main>
+
+      <SettingsModal
+        open={settingsModalOpen}
+        settings={settings}
+        onUpdateSetting={updateSetting}
+        onClose={() => setSettingsModalOpen(false)}
+      />
+
+      <ConfirmResetModal
+        open={confirmResetOpen}
+        videoCount={videos.length}
+        audioCount={audios.length}
+        onConfirm={handleConfirmResetProject}
+        onCancel={() => setConfirmResetOpen(false)}
+      />
 
       <ExportModal
         state={exportState}

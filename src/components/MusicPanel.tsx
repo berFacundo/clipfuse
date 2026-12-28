@@ -21,6 +21,7 @@ import {
   Loader2,
   Music,
   Plus,
+  Shuffle,
   Trash2,
   Upload,
 } from "lucide-react";
@@ -35,6 +36,7 @@ interface MusicPanelProps {
   isLoading: boolean;
   isDragOver: boolean;
   onAddAudios: () => void;
+  onShuffle: () => void;
   onClear: () => void;
   onMove: (fromIndex: number, toIndex: number) => void;
   onRemove: (id: string) => void;
@@ -143,6 +145,7 @@ export function MusicPanel({
   isLoading,
   isDragOver,
   onAddAudios,
+  onShuffle,
   onClear,
   onMove,
   onRemove,
@@ -226,16 +229,28 @@ export function MusicPanel({
         </button>
 
         {audios.length > 0 && (
-          <button
-            type="button"
-            onClick={onClear}
-            disabled={isLoading}
-            aria-label="Quitar todas las canciones"
-            className="ml-auto inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-xl px-2.5 text-sm font-medium text-slate-600 transition-colors hover:bg-red-50 hover:text-red-700 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-300 dark:hover:bg-red-950/50 dark:hover:text-red-300"
-          >
-            <Trash2 className="h-4 w-4" aria-hidden="true" />
-            <span>Limpiar</span>
-          </button>
+          <div className="ml-auto flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onShuffle}
+              disabled={audios.length < 2 || isLoading}
+              aria-label="Mezclar orden de canciones"
+              className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-xl px-3 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+            >
+              <Shuffle className="h-4 w-4" aria-hidden="true" />
+              <span>Mezclar orden</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClear}
+              disabled={isLoading}
+              aria-label="Quitar todas las canciones"
+              className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-xl px-2.5 text-sm font-medium text-slate-600 transition-colors hover:bg-red-50 hover:text-red-700 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-300 dark:hover:bg-red-950/60 dark:hover:text-red-300"
+            >
+              <Trash2 className="h-4 w-4" aria-hidden="true" />
+              <span>Limpiar</span>
+            </button>
+          </div>
         )}
       </div>
 

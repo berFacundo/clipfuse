@@ -3,6 +3,14 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
+  :root {
+    color-scheme: light;
+  }
+
+  html.dark {
+    color-scheme: dark;
+  }
+
   html,
   body,
   #root {
@@ -26,6 +34,8 @@
   }
 
   button:focus-visible,
+  select:focus-visible,
+  input:focus-visible,
   [role="switch"]:focus-visible,
   [role="radio"]:focus-visible {
     outline: 2px solid #4f46e5;
@@ -33,6 +43,8 @@
   }
 
   html.dark button:focus-visible,
+  html.dark select:focus-visible,
+  html.dark input:focus-visible,
   html.dark [role="switch"]:focus-visible,
   html.dark [role="radio"]:focus-visible {
     outline-color: #818cf8;

@@ -97,18 +97,28 @@ export function computeTotalVideoDuration(
   return total;
 }
 
-export function computeTotalAudioDuration(audios: AudioItem[]): number {
+export function computeTotalAudioDuration(
+  audios: AudioItem[],
+  crossfadeSecs = AUDIO_CROSSFADE_SECS
+): number {
   if (audios.length === 0) {
     return 0;
   }
 
+  const baseCrossfade = Number.isFinite(crossfadeSecs)
+    ? Math.min(6, Math.max(0, crossfadeSecs))
+    : AUDIO_CROSSFADE_SECS;
+
   let total = audios[0].durationSecs;
   for (let j = 1; j < audios.length; j += 1) {
-    const overlap = Math.min(
-      AUDIO_CROSSFADE_SECS,
-      audios[j - 1].durationSecs * 0.4,
-      audios[j].durationSecs * 0.4
-    );
+    const overlap =
+      baseCrossfade < 0.1
+        ? 0
+        : Math.min(
+            baseCrossfade,
+            audios[j - 1].durationSecs * 0.4,
+            audios[j].durationSecs * 0.4
+          );
     const effective = overlap < 0.1 ? 0 : overlap;
     total = Math.max(0, total - effective) + audios[j].durationSecs;
   }
