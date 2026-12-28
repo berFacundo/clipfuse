@@ -127,13 +127,12 @@ function ClipFuseWorkspace({
 
   const videoPanelRef = useRef<HTMLElement | null>(null);
   const musicPanelRef = useRef<HTMLElement | null>(null);
-  const sessionRestoredRef = useRef(false);
-  const updateCheckedRef = useRef(false);
 
   const [videos, setVideos] = useState<VideoItem[]>([]);
   const [audios, setAudios] = useState<AudioItem[]>([]);
   const [loadingVideos, setLoadingVideos] = useState(false);
   const [loadingAudios, setLoadingAudios] = useState(false);
+  const [sessionReady, setSessionReady] = useState(false);
   const [videoDragOver, setVideoDragOver] = useState(false);
   const [audioDragOver, setAudioDragOver] = useState(false);
   const [exportState, setExportState] = useState<ExportModalState>(
@@ -167,7 +166,7 @@ function ClipFuseWorkspace({
 
   const ingestVideoPaths = useCallback(
     async (paths: string[]) => {
-      if (paths.length === 0) {
+      if (paths.length === 0 || !isTauriRuntime()) {
         return;
       }
 
@@ -201,7 +200,7 @@ function ClipFuseWorkspace({
 
   const ingestAudioPaths = useCallback(
     async (paths: string[]) => {
-      if (paths.length === 0) {
+      if (paths.length === 0 || !isTauriRuntime()) {
         return;
       }
 
@@ -233,23 +232,30 @@ function ClipFuseWorkspace({
     [showNotice]
   );
 
-  // Restore saved session on launch if startupBehavior is "resume"
+  // Restore saved session on launch if startupBehavior is "resume" (React 19 StrictMode-safe)
   useEffect(() => {
-    if (sessionRestoredRef.current) {
-      return;
-    }
-    sessionRestoredRef.current = true;
-
     if (settings.startupBehavior !== "resume") {
       clearSavedSession();
+      setLoadingVideos(false);
+      setLoadingAudios(false);
+      setSessionReady(true);
       return;
     }
     if (!isTauriRuntime()) {
+      setLoadingVideos(false);
+      setLoadingAudios(false);
+      setSessionReady(true);
       return;
     }
 
     const saved = loadSavedSession();
-    if (saved.videoPaths.length === 0 && saved.audioPaths.length === 0) {
+    const hasSavedVideos = saved.videoPaths.length > 0;
+    const hasSavedAudios = saved.audioPaths.length > 0;
+
+    if (!hasSavedVideos && !hasSavedAudios) {
+      setLoadingVideos(false);
+      setLoadingAudios(false);
+      setSessionReady(true);
       return;
     }
 
@@ -257,7 +263,10 @@ function ClipFuseWorkspace({
     void (async () => {
       let skippedCount = 0;
 
-      if (saved.videoPaths.length > 0) {
+      const restoreVideos = async () => {
+        if (!hasSavedVideos) {
+          return;
+        }
         setLoadingVideos(true);
         try {
           const res = await inspectVideos(saved.videoPaths);
@@ -266,15 +275,18 @@ function ClipFuseWorkspace({
             skippedCount += res.errors.length;
           }
         } catch {
-          skippedCount += saved.videoPaths.length;
-        } finally {
           if (!cancelled) {
-            setLoadingVideos(false);
+            skippedCount += saved.videoPaths.length;
           }
+        } finally {
+          setLoadingVideos(false);
         }
-      }
+      };
 
-      if (saved.audioPaths.length > 0) {
+      const restoreAudios = async () => {
+        if (!hasSavedAudios) {
+          return;
+        }
         setLoadingAudios(true);
         try {
           const res = await inspectAudios(saved.audioPaths);
@@ -283,31 +295,42 @@ function ClipFuseWorkspace({
             skippedCount += res.errors.length;
           }
         } catch {
-          skippedCount += saved.audioPaths.length;
-        } finally {
           if (!cancelled) {
-            setLoadingAudios(false);
+            skippedCount += saved.audioPaths.length;
           }
+        } finally {
+          setLoadingAudios(false);
         }
-      }
+      };
 
-      if (!cancelled && skippedCount > 0) {
-        showNotice(tRef.current.notices.sessionRestoredSkipped(skippedCount));
+      try {
+        await Promise.all([restoreVideos(), restoreAudios()]);
+        if (!cancelled && skippedCount > 0) {
+          showNotice(tRef.current.notices.sessionRestoredSkipped(skippedCount));
+        }
+      } finally {
+        if (!cancelled) {
+          setLoadingVideos(false);
+          setLoadingAudios(false);
+          setSessionReady(true);
+        }
       }
     })();
 
     return () => {
       cancelled = true;
+      setLoadingVideos(false);
+      setLoadingAudios(false);
     };
+    // Run on mount using initial startupBehavior
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Silent background update check & auto-download on startup
+  // Silent background update check & auto-download on startup (React 19 StrictMode-safe)
   useEffect(() => {
-    if (updateCheckedRef.current || !settings.autoDownloadUpdates || !isTauriRuntime()) {
+    if (!settings.autoDownloadUpdates || !isTauriRuntime()) {
       return;
     }
-    updateCheckedRef.current = true;
 
     let cancelled = false;
     void (async () => {
@@ -344,9 +367,9 @@ function ClipFuseWorkspace({
     };
   }, [settings.autoDownloadUpdates]);
 
-  // Persist current session whenever lists or startupBehavior change
+  // Persist current session whenever lists or startupBehavior change (only after startup restore)
   useEffect(() => {
-    if (loadingVideos || loadingAudios) {
+    if (!sessionReady || loadingVideos || loadingAudios) {
       return;
     }
     if (settings.startupBehavior === "resume") {
@@ -357,7 +380,7 @@ function ClipFuseWorkspace({
     } else {
       clearSavedSession();
     }
-  }, [audios, loadingAudios, loadingVideos, settings.startupBehavior, videos]);
+  }, [audios, loadingAudios, loadingVideos, sessionReady, settings.startupBehavior, videos]);
 
   // Silent encoder warm-up + progress & native drag-drop listeners
   useEffect(() => {
