@@ -2,13 +2,17 @@ import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebview, type DragDropEvent } from "@tauri-apps/api/webview";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import type {
+  AppBuildInfo,
   BatchInspectResult,
+  DownloadedUpdate,
   DroppedMediaPaths,
   ExportProgressEvent,
   ExportRequest,
   ExportResult,
+  UpdateCheckResult,
+  UpdateDownloadProgress,
 } from "../types/media";
 
 const VIDEO_DIALOG_EXTENSIONS = ["mp4", "mov", "mkv", "webm", "avi", "m4v"];
@@ -25,11 +29,14 @@ export function toAssetUrl(filePath: string | null | undefined): string | null {
   return convertFileSrc(filePath);
 }
 
-export async function pickVideoFiles(): Promise<string[]> {
+export async function pickVideoFiles(
+  title: string,
+  filterName: string
+): Promise<string[]> {
   const result = await open({
-    title: "Seleccionar videos",
+    title,
     multiple: true,
-    filters: [{ name: "Videos", extensions: VIDEO_DIALOG_EXTENSIONS }],
+    filters: [{ name: filterName, extensions: VIDEO_DIALOG_EXTENSIONS }],
   });
 
   if (!result) {
@@ -38,9 +45,9 @@ export async function pickVideoFiles(): Promise<string[]> {
   return Array.isArray(result) ? result : [result];
 }
 
-export async function pickVideoFolder(): Promise<string | null> {
+export async function pickVideoFolder(title: string): Promise<string | null> {
   const result = await open({
-    title: "Seleccionar carpeta con videos",
+    title,
     directory: true,
     multiple: false,
   });
@@ -51,11 +58,14 @@ export async function pickVideoFolder(): Promise<string | null> {
   return result;
 }
 
-export async function pickAudioFiles(): Promise<string[]> {
+export async function pickAudioFiles(
+  title: string,
+  filterName: string
+): Promise<string[]> {
   const result = await open({
-    title: "Seleccionar canciones",
+    title,
     multiple: true,
-    filters: [{ name: "Canciones", extensions: AUDIO_DIALOG_EXTENSIONS }],
+    filters: [{ name: filterName, extensions: AUDIO_DIALOG_EXTENSIONS }],
   });
 
   if (!result) {
@@ -64,11 +74,15 @@ export async function pickAudioFiles(): Promise<string[]> {
   return Array.isArray(result) ? result : [result];
 }
 
-export async function pickOutputFilePath(defaultName = "ClipFuse_video.mp4"): Promise<string | null> {
+export async function pickOutputFilePath(
+  title: string,
+  filterName: string,
+  defaultName: string
+): Promise<string | null> {
   const result = await save({
-    title: "Guardar video final",
+    title,
     defaultPath: defaultName,
-    filters: [{ name: "Video MP4", extensions: ["mp4"] }],
+    filters: [{ name: filterName, extensions: ["mp4"] }],
   });
 
   if (!result) {
@@ -116,10 +130,50 @@ export async function revealInExplorer(filePath: string): Promise<void> {
   await revealItemInDir(filePath);
 }
 
+export async function openExternalUrl(url: string): Promise<void> {
+  if (isTauriRuntime()) {
+    await openUrl(url);
+  } else {
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+}
+
+export async function getAppInfo(): Promise<AppBuildInfo> {
+  return invoke<AppBuildInfo>("get_app_info");
+}
+
+export async function checkForUpdates(): Promise<UpdateCheckResult> {
+  return invoke<UpdateCheckResult>("check_for_updates");
+}
+
+export async function downloadAndPrepareUpdate(
+  assetUrl: string,
+  assetName: string,
+  emitProgress: boolean
+): Promise<DownloadedUpdate> {
+  return invoke<DownloadedUpdate>("download_and_prepare_update", {
+    assetUrl,
+    assetName,
+    emitProgress,
+  });
+}
+
+export async function installDownloadedUpdate(filePath: string): Promise<void> {
+  await invoke("install_downloaded_update", { filePath });
+}
+
 export async function listenExportProgress(
   handler: (event: ExportProgressEvent) => void
 ): Promise<UnlistenFn> {
   return listen<ExportProgressEvent>("export-progress", (event) => {
+    handler(event.payload);
+  });
+}
+
+export async function listenUpdateDownloadProgress(
+  handler: (event: UpdateDownloadProgress) => void
+): Promise<UnlistenFn> {
+  return listen<UpdateDownloadProgress>("update-download-progress", (event) => {
     handler(event.payload);
   });
 }

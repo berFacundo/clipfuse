@@ -1,5 +1,6 @@
 import { Check, Clapperboard, SlidersHorizontal } from "lucide-react";
 import { RESOLUTION_DIMENSIONS, extractProfileConfig } from "../constants/profiles";
+import { useTranslation, type TranslationDictionary } from "../i18n";
 import type {
   AppSettings,
   AudioBitrateKbps,
@@ -34,66 +35,16 @@ interface SettingsPanelProps {
   onExport: () => void;
 }
 
-const DURATION_MODE_OPTIONS: { value: DurationMode; label: string }[] = [
-  {
-    value: "loopVideos",
-    label: "Repetir videos en bucle hasta terminar la música",
-  },
-  {
-    value: "cutMusic",
-    label: "Cortar música con bajada suave al terminar los videos",
-  },
-];
-
-const TRANSITION_OPTIONS: { value: TransitionType; label: string }[] = [
-  { value: "fade", label: "Fundido suave" },
-  { value: "fadeBlack", label: "Fundido a negro" },
-  { value: "slide", label: "Deslizar" },
-  { value: "none", label: "Sin transición" },
-];
-
 const TRANSITION_DURATION_OPTIONS: { value: TransitionDuration; label: string }[] = [
   { value: 0.5, label: "0.5s" },
   { value: 1, label: "1s" },
   { value: 1.5, label: "1.5s" },
 ];
 
-const QUALITY_OPTIONS: { value: QualityPreset; label: string; hint: string }[] = [
-  { value: "standard1080p", label: "1080p Estándar", hint: "Equilibrio ideal para YouTube" },
-  { value: "high1080p", label: "1080p Alta", hint: "Máxima nitidez de imagen" },
-  { value: "fast720p", label: "720p Rápido", hint: "Archivo más liviano y rápido" },
-];
-
-const RESOLUTION_OPTIONS: { value: ResolutionPreset; label: string }[] = [
-  { value: "720p", label: RESOLUTION_DIMENSIONS["720p"].label },
-  { value: "1080p", label: RESOLUTION_DIMENSIONS["1080p"].label },
-  { value: "1440p", label: RESOLUTION_DIMENSIONS["1440p"].label },
-  { value: "4k", label: RESOLUTION_DIMENSIONS["4k"].label },
-  { value: "custom", label: "Personalizada (Ancho × Alto)" },
-];
-
 const FPS_OPTIONS: VideoFps[] = [24, 30, 60];
-
-const ENCODER_OPTIONS: { value: EncoderPreference; label: string }[] = [
-  { value: "auto", label: "Automático (GPU/CPU)" },
-  { value: "libx264", label: "CPU (x264)" },
-  { value: "h264_nvenc", label: "NVENC (NVIDIA)" },
-  { value: "h264_qsv", label: "QuickSync (Intel)" },
-  { value: "h264_amf", label: "AMF (AMD)" },
-];
-
-const PRESET_OPTIONS: { value: EncodingPreset; label: string }[] = [
-  { value: "ultrafast", label: "ultrafast (más rápido)" },
-  { value: "veryfast", label: "veryfast (recomendado)" },
-  { value: "fast", label: "fast (equilibrado)" },
-  { value: "medium", label: "medium (mejor compresión)" },
-  { value: "slow", label: "slow (máxima compresión)" },
-];
-
 const AUDIO_BITRATE_OPTIONS: AudioBitrateKbps[] = [128, 192, 256, 320];
 const AUDIO_CROSSFADE_OPTIONS = [0, 1, 2, 3, 4];
 
-// Consistent WCAG AA surface classes for both Light and Dark themes
 const CARD_SELECTED =
   "border-indigo-500 bg-indigo-50 text-indigo-950 hover:bg-indigo-100/80 dark:border-indigo-400 dark:bg-indigo-500/20 dark:text-white dark:hover:bg-indigo-500/25";
 const CARD_UNSELECTED =
@@ -133,11 +84,11 @@ function ToggleRow({ label, checked, onToggle }: ToggleRowProps) {
   );
 }
 
-function crfQualityLabel(crf: number): string {
-  if (crf <= 18) return "Muy alta";
-  if (crf <= 22) return "Alta";
-  if (crf <= 25) return "Estándar";
-  return "Liviana";
+function crfQualityLabel(crf: number, t: TranslationDictionary): string {
+  if (crf <= 18) return t.settingsPanel.crfVeryHigh;
+  if (crf <= 22) return t.settingsPanel.crfHigh;
+  if (crf <= 25) return t.settingsPanel.crfStandard;
+  return t.settingsPanel.crfLight;
 }
 
 export function SettingsPanel({
@@ -157,32 +108,78 @@ export function SettingsPanel({
   onDeleteProfile,
   onExport,
 }: SettingsPanelProps) {
+  const { t } = useTranslation();
+
+  const durationModeOptions: { value: DurationMode; label: string }[] = [
+    { value: "loopVideos", label: t.settingsPanel.durationLoopOption },
+    { value: "cutMusic", label: t.settingsPanel.durationCutOption },
+  ];
+
+  const transitionOptions: { value: TransitionType; label: string }[] = [
+    { value: "fade", label: t.settingsPanel.transitionFade },
+    { value: "fadeBlack", label: t.settingsPanel.transitionFadeBlack },
+    { value: "slide", label: t.settingsPanel.transitionSlide },
+    { value: "none", label: t.settingsPanel.transitionNone },
+  ];
+
+  const qualityOptions: { value: QualityPreset; label: string; hint: string }[] = [
+    {
+      value: "standard1080p",
+      label: t.settingsPanel.qualityStandardTitle,
+      hint: t.settingsPanel.qualityStandardHint,
+    },
+    {
+      value: "high1080p",
+      label: t.settingsPanel.qualityHighTitle,
+      hint: t.settingsPanel.qualityHighHint,
+    },
+    {
+      value: "fast720p",
+      label: t.settingsPanel.qualityFastTitle,
+      hint: t.settingsPanel.qualityFastHint,
+    },
+  ];
+
+  const resolutionOptions: { value: ResolutionPreset; label: string }[] = [
+    { value: "720p", label: RESOLUTION_DIMENSIONS["720p"].label },
+    { value: "1080p", label: RESOLUTION_DIMENSIONS["1080p"].label },
+    { value: "1440p", label: RESOLUTION_DIMENSIONS["1440p"].label },
+    { value: "4k", label: RESOLUTION_DIMENSIONS["4k"].label },
+    { value: "custom", label: t.settingsPanel.resolutionCustom },
+  ];
+
+  const encoderOptions: { value: EncoderPreference; label: string }[] = [
+    { value: "auto", label: t.settingsPanel.encoderAuto },
+    { value: "libx264", label: t.settingsPanel.encoderCpu },
+    { value: "h264_nvenc", label: t.settingsPanel.encoderNvenc },
+    { value: "h264_qsv", label: t.settingsPanel.encoderQsv },
+    { value: "h264_amf", label: t.settingsPanel.encoderAmf },
+  ];
+
+  const presetOptions: { value: EncodingPreset; label: string }[] = [
+    { value: "ultrafast", label: t.settingsPanel.presetUltrafast },
+    { value: "veryfast", label: t.settingsPanel.presetVeryfast },
+    { value: "fast", label: t.settingsPanel.presetFast },
+    { value: "medium", label: t.settingsPanel.presetMedium },
+    { value: "slow", label: t.settingsPanel.presetSlow },
+  ];
+
   const canExport = videoCount > 0 && audioCount > 0 && !isLoadingMedia && !isExporting;
   const disabledReason = (() => {
-    if (isLoadingMedia) {
-      return "Esperá un momento mientras se cargan los archivos...";
-    }
-    if (videoCount === 0 && audioCount === 0) {
-      return "Agregá videos y al menos una canción para exportar.";
-    }
-    if (videoCount === 0) {
-      return "Agregá al menos un video para poder exportar.";
-    }
-    if (audioCount === 0) {
-      return "Agregá al menos una canción para poder exportar.";
-    }
+    if (isLoadingMedia) return t.settingsPanel.disabledLoading;
+    if (videoCount === 0 && audioCount === 0) return t.settingsPanel.disabledBoth;
+    if (videoCount === 0) return t.settingsPanel.disabledNoVideos;
+    if (audioCount === 0) return t.settingsPanel.disabledNoAudios;
     return null;
   })();
 
   const durationHint = (() => {
-    if (videoCount === 0 || audioCount === 0) {
-      return null;
-    }
+    if (videoCount === 0 || audioCount === 0) return null;
     if (settings.durationMode === "loopVideos" && totalVideoSecs < totalAudioSecs) {
-      return "Los videos se repetirán automáticamente hasta cubrir toda la música.";
+      return t.settingsPanel.hintLoopVideos;
     }
     if (settings.durationMode === "cutMusic" && totalAudioSecs > totalVideoSecs) {
-      return "La música bajará suavemente al finalizar el último video.";
+      return t.settingsPanel.hintCutMusic;
     }
     return null;
   })();
@@ -192,7 +189,7 @@ export function SettingsPanel({
 
   return (
     <aside
-      aria-label="Opciones y exportación"
+      aria-label={t.settingsPanel.asideAria}
       className="flex min-h-0 flex-col rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900"
     >
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200 px-4 py-3 dark:border-slate-800">
@@ -201,7 +198,7 @@ export function SettingsPanel({
             <SlidersHorizontal className="h-5 w-5" aria-hidden="true" />
           </div>
           <h2 className="truncate text-base font-bold text-slate-900 dark:text-slate-50">
-            Opciones
+            {t.settingsPanel.optionsTitle}
           </h2>
         </div>
 
@@ -220,11 +217,11 @@ export function SettingsPanel({
         {/* Duration comparison */}
         <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 dark:border-slate-700 dark:bg-slate-800/70">
           <div className="flex items-center justify-between gap-2 text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100">
-            <span>Videos: {formatDuration(totalVideoSecs)}</span>
+            <span>{t.settingsPanel.videosDurationLabel(formatDuration(totalVideoSecs))}</span>
             <span className="text-slate-400 dark:text-slate-500" aria-hidden="true">
               |
             </span>
-            <span>Música: {formatDuration(totalAudioSecs)}</span>
+            <span>{t.settingsPanel.musicDurationLabel(formatDuration(totalAudioSecs))}</span>
           </div>
           {durationHint && (
             <p className="mt-2 text-sm leading-snug text-slate-600 dark:text-slate-300">
@@ -236,10 +233,14 @@ export function SettingsPanel({
         {/* Duration mode */}
         <div className="space-y-2">
           <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-            Duración del video final
+            {t.settingsPanel.finalDurationTitle}
           </p>
-          <div role="radiogroup" aria-label="Duración del video final" className="space-y-2">
-            {DURATION_MODE_OPTIONS.map((opt) => {
+          <div
+            role="radiogroup"
+            aria-label={t.settingsPanel.finalDurationTitle}
+            className="space-y-2"
+          >
+            {durationModeOptions.map((opt) => {
               const selected = settings.durationMode === opt.value;
               return (
                 <button
@@ -272,10 +273,10 @@ export function SettingsPanel({
         {/* Transition type */}
         <div className="space-y-2">
           <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-            Transición entre videos
+            {t.settingsPanel.transitionTitle}
           </p>
           <div className="grid grid-cols-2 gap-2">
-            {TRANSITION_OPTIONS.map((opt) => {
+            {transitionOptions.map((opt) => {
               const selected = settings.transition === opt.value;
               return (
                 <button
@@ -297,7 +298,7 @@ export function SettingsPanel({
         {/* Transition duration */}
         <div className={`space-y-2 transition-opacity ${transitionsDisabled ? "opacity-50" : ""}`}>
           <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-            Duración de la transición
+            {t.settingsPanel.transitionDurationTitle}
           </p>
           <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
             {TRANSITION_DURATION_OPTIONS.map((opt) => {
@@ -328,10 +329,10 @@ export function SettingsPanel({
         {!settings.advancedMode ? (
           <div className="space-y-2">
             <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              Calidad del video
+              {t.settingsPanel.qualityTitle}
             </p>
             <div className="space-y-2">
-              {QUALITY_OPTIONS.map((opt) => {
+              {qualityOptions.map((opt) => {
                 const selected = settings.quality === opt.value;
                 return (
                   <button
@@ -370,20 +371,19 @@ export function SettingsPanel({
           <div className="space-y-4 rounded-xl border border-indigo-200 bg-indigo-50/40 p-3.5 dark:border-indigo-500/35 dark:bg-indigo-950/25">
             <div className="flex items-center justify-between gap-2">
               <p className="text-sm font-bold text-indigo-950 dark:text-indigo-200">
-                Ajustes avanzados de renderizado
+                {t.settingsPanel.advancedTitle}
               </p>
               <span className="rounded-full bg-indigo-100 px-2.5 py-0.5 text-sm font-semibold text-indigo-800 dark:bg-indigo-500/25 dark:text-indigo-200">
-                Avanzado
+                {t.settingsPanel.advancedBadge}
               </span>
             </div>
 
-            {/* Resolución */}
             <div className="space-y-1.5">
               <label
                 htmlFor="adv-resolution"
                 className="block text-sm font-semibold text-slate-800 dark:text-slate-100"
               >
-                Resolución
+                {t.settingsPanel.resolutionLabel}
               </label>
               <select
                 id="adv-resolution"
@@ -393,7 +393,7 @@ export function SettingsPanel({
                 }
                 className="h-10 w-full cursor-pointer rounded-xl border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
               >
-                {RESOLUTION_OPTIONS.map((opt) => (
+                {resolutionOptions.map((opt) => (
                   <option key={opt.value} value={opt.value}>
                     {opt.label}
                   </option>
@@ -407,7 +407,7 @@ export function SettingsPanel({
                       htmlFor="adv-width"
                       className="mb-1 block text-sm text-slate-700 dark:text-slate-300"
                     >
-                      Ancho (px)
+                      {t.settingsPanel.widthLabel}
                     </label>
                     <input
                       id="adv-width"
@@ -430,7 +430,7 @@ export function SettingsPanel({
                       htmlFor="adv-height"
                       className="mb-1 block text-sm text-slate-700 dark:text-slate-300"
                     >
-                      Alto (px)
+                      {t.settingsPanel.heightLabel}
                     </label>
                     <input
                       id="adv-height"
@@ -452,9 +452,10 @@ export function SettingsPanel({
               )}
             </div>
 
-            {/* FPS */}
             <div className="space-y-1.5">
-              <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">FPS</p>
+              <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">
+                {t.settingsPanel.fpsLabel}
+              </p>
               <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-slate-200/70 p-1 dark:bg-slate-800">
                 {FPS_OPTIONS.map((fpsVal) => {
                   const selected = settings.fps === fpsVal;
@@ -470,20 +471,19 @@ export function SettingsPanel({
                           : "text-slate-700 hover:bg-slate-200 hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-700 dark:hover:text-white"
                       }`}
                     >
-                      {fpsVal} FPS
+                      {t.settingsPanel.fpsOption(fpsVal)}
                     </button>
                   );
                 })}
               </div>
             </div>
 
-            {/* Codificador */}
             <div className="space-y-1.5">
               <label
                 htmlFor="adv-encoder"
                 className="block text-sm font-semibold text-slate-800 dark:text-slate-100"
               >
-                Codificador / Método
+                {t.settingsPanel.encoderLabel}
               </label>
               <select
                 id="adv-encoder"
@@ -493,7 +493,7 @@ export function SettingsPanel({
                 }
                 className="h-10 w-full cursor-pointer rounded-xl border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
               >
-                {ENCODER_OPTIONS.map((opt) => (
+                {encoderOptions.map((opt) => (
                   <option key={opt.value} value={opt.value}>
                     {opt.label}
                   </option>
@@ -501,17 +501,19 @@ export function SettingsPanel({
               </select>
             </div>
 
-            {/* Compresión / CRF + Preset */}
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <label
                   htmlFor="adv-crf"
                   className="text-sm font-semibold text-slate-800 dark:text-slate-100"
                 >
-                  Compresión (CRF)
+                  {t.settingsPanel.crfLabel}
                 </label>
                 <span className="rounded-lg bg-white px-2 py-0.5 text-sm font-semibold tabular-nums text-indigo-700 dark:bg-slate-800 dark:text-indigo-300">
-                  CRF {settings.crf} · {crfQualityLabel(settings.crf)}
+                  {t.settingsPanel.crfValueLabel(
+                    settings.crf,
+                    crfQualityLabel(settings.crf, t)
+                  )}
                 </span>
               </div>
               <input
@@ -525,15 +527,15 @@ export function SettingsPanel({
                 className="h-2 w-full cursor-pointer accent-indigo-600 dark:accent-indigo-400"
               />
               <div className="flex justify-between text-sm text-slate-600 dark:text-slate-300">
-                <span>Mayor calidad (14)</span>
-                <span>Más liviano (30)</span>
+                <span>{t.settingsPanel.crfMinHint}</span>
+                <span>{t.settingsPanel.crfMaxHint}</span>
               </div>
 
               <label
                 htmlFor="adv-preset"
                 className="block pt-1 text-sm font-semibold text-slate-800 dark:text-slate-100"
               >
-                Preset de codificación
+                {t.settingsPanel.presetLabel}
               </label>
               <select
                 id="adv-preset"
@@ -543,7 +545,7 @@ export function SettingsPanel({
                 }
                 className="h-10 w-full cursor-pointer rounded-xl border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
               >
-                {PRESET_OPTIONS.map((opt) => (
+                {presetOptions.map((opt) => (
                   <option key={opt.value} value={opt.value}>
                     {opt.label}
                   </option>
@@ -551,10 +553,9 @@ export function SettingsPanel({
               </select>
             </div>
 
-            {/* Audio bitrate & crossfade */}
             <div className="space-y-2">
               <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">
-                Audio (bitrate)
+                {t.settingsPanel.audioBitrateLabel}
               </p>
               <div className="grid grid-cols-4 gap-1 rounded-xl bg-slate-200/70 p-1 dark:bg-slate-800">
                 {AUDIO_BITRATE_OPTIONS.map((kbps) => {
@@ -578,7 +579,7 @@ export function SettingsPanel({
               </div>
 
               <p className="pt-1 text-sm font-semibold text-slate-800 dark:text-slate-100">
-                Crossfade entre canciones
+                {t.settingsPanel.audioCrossfadeLabel}
               </p>
               <div className="grid grid-cols-5 gap-1 rounded-xl bg-slate-200/70 p-1 dark:bg-slate-800">
                 {AUDIO_CROSSFADE_OPTIONS.map((secs) => {
@@ -595,7 +596,7 @@ export function SettingsPanel({
                           : "text-slate-700 hover:bg-slate-200 hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-700 dark:hover:text-white"
                       }`}
                     >
-                      {secs === 0 ? "0s" : `${secs}s`}
+                      {secs}s
                     </button>
                   );
                 })}
@@ -607,15 +608,15 @@ export function SettingsPanel({
         {/* Toggles */}
         <div className="space-y-2">
           <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-            Ajustes extra
+            {t.settingsPanel.extraTitle}
           </p>
           <ToggleRow
-            label="Igualar volumen y unir canciones suavemente"
+            label={t.settingsPanel.normalizeToggle}
             checked={settings.normalizeAudio}
             onToggle={() => onUpdateSetting("normalizeAudio", !settings.normalizeAudio)}
           />
           <ToggleRow
-            label="Crear archivo de capítulos para YouTube (.txt)"
+            label={t.settingsPanel.chaptersToggle}
             checked={settings.generateChapters}
             onToggle={() => onUpdateSetting("generateChapters", !settings.generateChapters)}
           />
@@ -635,7 +636,7 @@ export function SettingsPanel({
           }`}
         >
           <Clapperboard className="h-5 w-5" aria-hidden="true" />
-          <span>Exportar video</span>
+          <span>{t.settingsPanel.exportButton}</span>
         </button>
 
         {disabledReason && (

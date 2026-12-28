@@ -394,7 +394,7 @@ pub struct ExportManager {
 impl ExportManager {
     pub fn try_begin(&self) -> Result<oneshot::Receiver<()>, String> {
         if self.running.swap(true, Ordering::SeqCst) {
-            return Err("Ya hay una exportación en curso.".to_string());
+            return Err("ERR_EXPORT_IN_PROGRESS".to_string());
         }
         let (tx, rx) = oneshot::channel();
         if let Ok(mut guard) = self.cancel_tx.lock() {
@@ -476,9 +476,7 @@ pub fn resolve_sidecar_path(name: &str) -> Result<PathBuf, String> {
         }
     }
 
-    Err(format!(
-        "No se encontró el binario '{name}'. Ejecutá `npm run setup:ffmpeg` para instalarlo."
-    ))
+    Err(format!("ERR_SIDECAR_MISSING::{name}"))
 }
 
 fn new_command(program: &Path) -> Command {
@@ -524,11 +522,10 @@ fn fnv1a_hex(data: &[u8]) -> String {
 
 fn thumbnail_cache_path(video_path: &Path) -> Result<PathBuf, String> {
     let cache_dir = std::env::temp_dir().join("clipfuse_thumbs");
-    std::fs::create_dir_all(&cache_dir)
-        .map_err(|e| format!("No se pudo crear la carpeta de miniaturas: {e}"))?;
+    std::fs::create_dir_all(&cache_dir).map_err(|_| "ERR_THUMB_CACHE_FAILED".to_string())?;
 
     let meta = std::fs::metadata(video_path)
-        .map_err(|e| format!("No se pudo leer el archivo '{}': {e}", video_path.display()))?;
+        .map_err(|_| format!("ERR_FILE_CORRUPT::{}", file_name_from_path(video_path)))?;
     let size = meta.len();
     let modified_nanos = meta
         .modified()
@@ -550,7 +547,7 @@ async fn run_ffprobe_json(path: &str, entries: &str) -> Result<FfprobeOutput, St
         .stderr(Stdio::piped())
         .output()
         .await
-        .map_err(|_| format!("No se pudo abrir el archivo \"{name}\"."))?;
+        .map_err(|_| format!("ERR_FILE_CORRUPT::{name}"))?;
 
     if !output.status.success() {
         #[cfg(debug_assertions)]
@@ -558,16 +555,11 @@ async fn run_ffprobe_json(path: &str, entries: &str) -> Result<FfprobeOutput, St
             let stderr = String::from_utf8_lossy(&output.stderr);
             eprintln!("[clipfuse] inspect error for '{path}': {}", stderr.trim());
         }
-        return Err(format!(
-            "No se pudo abrir \"{name}\". Es posible que el archivo esté dañado o no sea compatible."
-        ));
+        return Err(format!("ERR_FILE_CORRUPT::{name}"));
     }
 
-    serde_json::from_slice::<FfprobeOutput>(&output.stdout).map_err(|_| {
-        format!(
-            "No se pudo leer la información de \"{name}\". Verificá que el archivo no esté dañado."
-        )
-    })
+    serde_json::from_slice::<FfprobeOutput>(&output.stdout)
+        .map_err(|_| format!("ERR_FILE_CORRUPT::{name}"))
 }
 
 async fn generate_thumbnail(video_path: &Path, duration_secs: f64) -> Result<PathBuf, String> {
@@ -656,7 +648,7 @@ pub async fn inspect_video_internal(path: &str) -> Result<MediaInfo, String> {
     let p = Path::new(path);
     let name = file_name_from_path(p);
     if !p.is_file() {
-        return Err(format!("No se encontró el video \"{name}\"."));
+        return Err(format!("ERR_VIDEO_NOT_FOUND::{name}"));
     }
 
     let info = run_ffprobe_json(path, "format=duration:stream=width,height,codec_type").await?;
@@ -665,16 +657,14 @@ pub async fn inspect_video_internal(path: &str) -> Result<MediaInfo, String> {
         .unwrap_or_default()
         .into_iter()
         .find(|s| s.codec_type.as_deref() == Some("video"))
-        .ok_or_else(|| format!("El archivo \"{name}\" no contiene imagen de video."))?;
+        .ok_or_else(|| format!("ERR_NO_VIDEO_STREAM::{name}"))?;
 
     let duration_secs = info
         .format
         .and_then(|f| f.duration)
         .and_then(|d| d.parse::<f64>().ok())
         .filter(|d| d.is_finite() && *d > 0.0)
-        .ok_or_else(|| {
-            format!("No se pudo obtener la duración de \"{name}\". Es posible que esté dañado.")
-        })?;
+        .ok_or_else(|| format!("ERR_INVALID_DURATION::{name}"))?;
 
     let thumbnail_path = generate_thumbnail(p, duration_secs)
         .await
@@ -695,7 +685,7 @@ pub async fn inspect_audio_internal(path: &str) -> Result<MediaInfo, String> {
     let p = Path::new(path);
     let name = file_name_from_path(p);
     if !p.is_file() {
-        return Err(format!("No se encontró la canción \"{name}\"."));
+        return Err(format!("ERR_AUDIO_NOT_FOUND::{name}"));
     }
 
     let info = run_ffprobe_json(path, "format=duration:stream=codec_type").await?;
@@ -706,7 +696,7 @@ pub async fn inspect_audio_internal(path: &str) -> Result<MediaInfo, String> {
         .any(|s| s.codec_type.as_deref() == Some("audio"));
 
     if !has_audio {
-        return Err(format!("El archivo \"{name}\" no contiene sonido."));
+        return Err(format!("ERR_NO_AUDIO_STREAM::{name}"));
     }
 
     let duration_secs = info
@@ -714,9 +704,7 @@ pub async fn inspect_audio_internal(path: &str) -> Result<MediaInfo, String> {
         .and_then(|f| f.duration)
         .and_then(|d| d.parse::<f64>().ok())
         .filter(|d| d.is_finite() && *d > 0.0)
-        .ok_or_else(|| {
-            format!("No se pudo obtener la duración de \"{name}\". Es posible que esté dañada.")
-        })?;
+        .ok_or_else(|| format!("ERR_INVALID_DURATION::{name}"))?;
 
     Ok(MediaInfo {
         path: path.to_string(),
@@ -877,19 +865,25 @@ fn clean_track_title(name: &str, index: usize) -> String {
 
 pub fn build_render_plan(req: &ExportRequest) -> Result<RenderPlan, String> {
     if req.videos.is_empty() {
-        return Err("Agregá al menos un video para exportar.".to_string());
+        return Err("ERR_NO_VIDEOS".to_string());
     }
     if req.audios.is_empty() {
-        return Err("Agregá al menos una canción para exportar.".to_string());
+        return Err("ERR_NO_AUDIOS".to_string());
     }
     for v in &req.videos {
         if !v.duration_secs.is_finite() || v.duration_secs <= 0.0 {
-            return Err(format!("Duración inválida para el video: {}", v.path));
+            return Err(format!(
+                "ERR_INVALID_DURATION::{}",
+                file_name_from_path(Path::new(&v.path))
+            ));
         }
     }
     for a in &req.audios {
         if !a.duration_secs.is_finite() || a.duration_secs <= 0.0 {
-            return Err(format!("Duración inválida para el audio: {}", a.path));
+            return Err(format!(
+                "ERR_INVALID_DURATION::{}",
+                file_name_from_path(Path::new(&a.path))
+            ));
         }
     }
 
@@ -1129,7 +1123,7 @@ fn write_chapters_file(output_path: &Path, entries: &[(f64, String)], target_dur
     let chapters_path = output_path.with_extension("txt");
     let content = build_chapters_text(entries, target_duration_secs);
     std::fs::write(&chapters_path, content)
-        .map_err(|e| format!("No se pudo guardar el archivo de capítulos: {e}"))?;
+        .map_err(|_| "ERR_CHAPTERS_WRITE_FAILED".to_string())?;
     Ok(chapters_path)
 }
 
@@ -1210,14 +1204,13 @@ where
     let output_path = PathBuf::from(&req.output_path);
     if let Some(parent) = output_path.parent() {
         if !parent.as_os_str().is_empty() && !parent.exists() {
-            std::fs::create_dir_all(parent)
-                .map_err(|e| format!("No se pudo crear la carpeta de destino: {e}"))?;
+            std::fs::create_dir_all(parent).map_err(|_| "ERR_EXPORT_FAILED".to_string())?;
         }
     }
 
     let script_path = unique_filter_script_path();
     std::fs::write(&script_path, &plan.filter_script)
-        .map_err(|e| format!("No se pudo crear el archivo temporal de proceso: {e}"))?;
+        .map_err(|_| "ERR_EXPORT_FAILED".to_string())?;
     let _script_guard = TempFileGuard(script_path.clone());
 
     on_progress(ExportProgressEvent {
@@ -1270,12 +1263,12 @@ where
 
     let mut child = cmd
         .spawn()
-        .map_err(|e| format!("No se pudo iniciar la exportación: {e}"))?;
+        .map_err(|_| "ERR_EXPORT_FAILED".to_string())?;
 
     let stdout = child
         .stdout
         .take()
-        .ok_or_else(|| "No se pudo leer el progreso de la exportación.".to_string())?;
+        .ok_or_else(|| "ERR_EXPORT_FAILED".to_string())?;
     let stderr = child.stderr.take();
 
     let stderr_tail = Arc::new(Mutex::new(VecDeque::<String>::with_capacity(MAX_STDERR_LINES)));
@@ -1386,7 +1379,7 @@ where
     let status = child
         .wait()
         .await
-        .map_err(|e| format!("No se pudo finalizar el proceso de exportación: {e}"))?;
+        .map_err(|_| "ERR_EXPORT_FAILED".to_string())?;
 
     if !status.success() {
         let _ = std::fs::remove_file(&output_path);
@@ -1415,10 +1408,7 @@ where
             stage: "error".to_string(),
         });
 
-        return Err(
-            "No se pudo terminar de crear el video. Verificá que los archivos sigan disponibles y que haya espacio libre en el disco."
-                .to_string(),
-        );
+        return Err("ERR_EXPORT_FAILED".to_string());
     }
 
     let chapters_path = if req.generate_chapters {
@@ -1458,7 +1448,7 @@ fn has_extension(path: &Path, allowed: &[&str]) -> bool {
 
 fn sorted_files_in_dir(folder_path: &Path) -> Result<Vec<PathBuf>, String> {
     let entries = std::fs::read_dir(folder_path)
-        .map_err(|_| "No se pudo abrir la carpeta seleccionada.".to_string())?;
+        .map_err(|_| "ERR_FOLDER_OPEN_FAILED".to_string())?;
 
     let mut files: Vec<PathBuf> = entries
         .flatten()
@@ -1575,7 +1565,7 @@ async fn inspect_videos_batch(paths: Vec<String>) -> BatchInspectResult {
                 let _permit = sem_clone
                     .acquire_owned()
                     .await
-                    .map_err(|_| "Proceso interrumpido.".to_string())?;
+                    .map_err(|_| "ERR_PROCESS_INTERRUPTED".to_string())?;
                 inspect_video_internal(&path).await
             }),
         ));
@@ -1587,10 +1577,13 @@ async fn inspect_videos_batch(paths: Vec<String>) -> BatchInspectResult {
         match handle.await {
             Ok(Ok(info)) => items.push(info),
             Ok(Err(message)) => errors.push(InspectError { path, message }),
-            Err(_) => errors.push(InspectError {
-                path,
-                message: "No se pudo leer el video.".to_string(),
-            }),
+            Err(_) => {
+                let name = file_name_from_path(Path::new(&path));
+                errors.push(InspectError {
+                    path,
+                    message: format!("ERR_FILE_CORRUPT::{name}"),
+                });
+            }
         }
     }
 
@@ -1609,7 +1602,7 @@ async fn inspect_audios_batch(paths: Vec<String>) -> BatchInspectResult {
                 let _permit = sem_clone
                     .acquire_owned()
                     .await
-                    .map_err(|_| "Proceso interrumpido.".to_string())?;
+                    .map_err(|_| "ERR_PROCESS_INTERRUPTED".to_string())?;
                 inspect_audio_internal(&path).await
             }),
         ));
@@ -1621,10 +1614,13 @@ async fn inspect_audios_batch(paths: Vec<String>) -> BatchInspectResult {
         match handle.await {
             Ok(Ok(info)) => items.push(info),
             Ok(Err(message)) => errors.push(InspectError { path, message }),
-            Err(_) => errors.push(InspectError {
-                path,
-                message: "No se pudo leer la canción.".to_string(),
-            }),
+            Err(_) => {
+                let name = file_name_from_path(Path::new(&path));
+                errors.push(InspectError {
+                    path,
+                    message: format!("ERR_FILE_CORRUPT::{name}"),
+                });
+            }
         }
     }
 
@@ -1664,7 +1660,7 @@ pub async fn scan_media_folder(folder_path: String, kind: String) -> Result<Vec<
     let allowed: &[&str] = match kind.as_str() {
         "video" => VIDEO_EXTENSIONS,
         "audio" => AUDIO_EXTENSIONS,
-        _ => return Err("Tipo de carpeta no válido.".to_string()),
+        _ => return Err("ERR_FOLDER_OPEN_FAILED".to_string()),
     };
 
     let files = sorted_files_in_dir(Path::new(&folder_path))?;
@@ -2344,11 +2340,15 @@ mod tests {
             .unwrap_err();
 
         for msg in [&err_missing, &err_corrupt_v, &err_corrupt_a] {
+            assert!(msg.starts_with("ERR_"), "expected structured error code: {msg}");
             let lower = msg.to_lowercase();
             assert!(!lower.contains("ffprobe"), "leaked jargon: {msg}");
             assert!(!lower.contains("ffmpeg"), "leaked jargon: {msg}");
             assert!(!lower.contains("moov"), "leaked jargon: {msg}");
         }
+        assert!(err_missing.starts_with("ERR_VIDEO_NOT_FOUND::"));
+        assert!(err_corrupt_v.starts_with("ERR_FILE_CORRUPT::"));
+        assert!(err_corrupt_a.starts_with("ERR_FILE_CORRUPT::"));
 
         let batch = inspect_videos_batch(vec![
             valid_v.to_string_lossy().to_string(),

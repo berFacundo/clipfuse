@@ -5,6 +5,7 @@ import {
   RESOLUTION_DIMENSIONS,
   qualityPresetToAdvanced,
 } from "../constants/profiles";
+import type { LanguageId } from "../i18n";
 import type {
   AppSettings,
   AudioBitrateKbps,
@@ -26,12 +27,15 @@ const LEGACY_STORAGE_KEY_V1 = "clipfuse.settings.v1";
 
 export const DEFAULT_SETTINGS: AppSettings = {
   ...DEFAULT_PROFILE_CONFIG,
+  language: "es",
   theme: "light",
   advancedMode: false,
   startupBehavior: "resume",
+  autoDownloadUpdates: true,
   activeProfileId: BUILT_IN_PROFILES[0].id,
 };
 
+const VALID_LANGUAGES: LanguageId[] = ["es", "en"];
 const VALID_THEMES: ThemeId[] = ["light", "dark"];
 const VALID_STARTUP: StartupBehavior[] = ["resume", "fresh"];
 const VALID_DURATION_MODES: DurationMode[] = ["loopVideos", "cutMusic"];
@@ -159,8 +163,13 @@ function loadSettings(): AppSettings {
       theme = parsed.darkMode ? "dark" : "light";
     }
 
+    const language: LanguageId = VALID_LANGUAGES.includes(parsed.language as LanguageId)
+      ? (parsed.language as LanguageId)
+      : DEFAULT_SETTINGS.language;
+
     return {
       ...profileConfig,
+      language,
       theme,
       advancedMode:
         typeof parsed.advancedMode === "boolean"
@@ -169,6 +178,10 @@ function loadSettings(): AppSettings {
       startupBehavior: VALID_STARTUP.includes(parsed.startupBehavior as StartupBehavior)
         ? (parsed.startupBehavior as StartupBehavior)
         : DEFAULT_SETTINGS.startupBehavior,
+      autoDownloadUpdates:
+        typeof parsed.autoDownloadUpdates === "boolean"
+          ? parsed.autoDownloadUpdates
+          : DEFAULT_SETTINGS.autoDownloadUpdates,
       activeProfileId:
         typeof parsed.activeProfileId === "string" || parsed.activeProfileId === null
           ? parsed.activeProfileId
@@ -237,5 +250,35 @@ export function useSettings() {
     []
   );
 
-  return { settings, updateSetting, selectSimpleQuality, applyProfileConfig };
+  const resetGeneralSettings = useCallback(() => {
+    setSettings((prev) => ({
+      ...prev,
+      language: DEFAULT_SETTINGS.language,
+      startupBehavior: DEFAULT_SETTINGS.startupBehavior,
+    }));
+  }, []);
+
+  const resetAppearanceSettings = useCallback(() => {
+    setSettings((prev) => ({
+      ...prev,
+      theme: DEFAULT_SETTINGS.theme,
+    }));
+  }, []);
+
+  const resetRenderingSettings = useCallback(() => {
+    setSettings((prev) => ({
+      ...prev,
+      advancedMode: DEFAULT_SETTINGS.advancedMode,
+    }));
+  }, []);
+
+  return {
+    settings,
+    updateSetting,
+    selectSimpleQuality,
+    applyProfileConfig,
+    resetGeneralSettings,
+    resetAppearanceSettings,
+    resetRenderingSettings,
+  };
 }

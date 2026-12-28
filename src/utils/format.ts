@@ -1,3 +1,4 @@
+import type { TranslationDictionary } from "../i18n";
 import type { AudioItem, TransitionType, VideoItem } from "../types/media";
 
 const AUDIO_CROSSFADE_SECS = 2.0;
@@ -19,33 +20,32 @@ export function formatDuration(seconds: number): string {
   return `${String(minutes).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
-export function formatEtaSpanish(seconds: number | null | undefined): string {
+export function formatEta(
+  seconds: number | null | undefined,
+  t: TranslationDictionary
+): string {
   if (seconds === null || seconds === undefined || !Number.isFinite(seconds) || seconds < 0) {
-    return "Calculando tiempo restante...";
+    return t.eta.calculating;
   }
 
   if (seconds < 5) {
-    return "Menos de 5 segundos";
+    return t.eta.lessThanFive;
   }
 
   const rounded = Math.ceil(seconds);
   if (rounded < 60) {
-    return `~${rounded} s`;
+    return t.eta.seconds(rounded);
   }
 
   const totalMinutes = Math.floor(rounded / 60);
   const remainingSecs = rounded % 60;
   if (totalMinutes < 60) {
-    return remainingSecs > 0
-      ? `~${totalMinutes} min ${remainingSecs} s`
-      : `~${totalMinutes} min`;
+    return t.eta.minutes(totalMinutes, remainingSecs);
   }
 
   const hours = Math.floor(totalMinutes / 60);
   const remainingMinutes = totalMinutes % 60;
-  return remainingMinutes > 0
-    ? `~${hours} h ${remainingMinutes} min`
-    : `~${hours} h`;
+  return t.eta.hours(hours, remainingMinutes);
 }
 
 export function stripFileExtension(fileName: string): string {

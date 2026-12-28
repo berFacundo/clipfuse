@@ -5,8 +5,9 @@ import {
   Loader2,
   XCircle,
 } from "lucide-react";
+import { useTranslation } from "../i18n";
 import type { ExportModalState } from "../types/media";
-import { formatDuration, formatEtaSpanish, getFileNameFromPath } from "../utils/format";
+import { formatDuration, formatEta, getFileNameFromPath } from "../utils/format";
 
 interface ExportModalProps {
   state: ExportModalState;
@@ -16,6 +17,8 @@ interface ExportModalProps {
 }
 
 export function ExportModal({ state, onCancel, onOpenFolder, onClose }: ExportModalProps) {
+  const { t } = useTranslation();
+
   if (state.stage === "idle") {
     return null;
   }
@@ -27,7 +30,7 @@ export function ExportModal({ state, onCancel, onOpenFolder, onClose }: ExportMo
       role="dialog"
       aria-modal="true"
       aria-labelledby="export-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm"
     >
       <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-700 dark:bg-slate-900">
         {(state.stage === "preparing" || state.stage === "encoding") && (
@@ -41,10 +44,12 @@ export function ExportModal({ state, onCancel, onOpenFolder, onClose }: ExportMo
                   id="export-modal-title"
                   className="text-lg font-bold text-slate-900 dark:text-slate-50"
                 >
-                  {state.stage === "preparing" ? "Preparando todo..." : "Creando tu video..."}
+                  {state.stage === "preparing"
+                    ? t.exportModal.preparingTitle
+                    : t.exportModal.encodingTitle}
                 </h3>
                 <p className="text-sm text-slate-600 dark:text-slate-300">
-                  No cierres la aplicación hasta que termine.
+                  {t.exportModal.doNotClose}
                 </p>
               </div>
             </div>
@@ -73,7 +78,7 @@ export function ExportModal({ state, onCancel, onOpenFolder, onClose }: ExportMo
               </div>
 
               <p className="text-sm text-slate-600 dark:text-slate-300">
-                Tiempo restante: {formatEtaSpanish(state.etaSecs)}
+                {t.exportModal.timeLeft(formatEta(state.etaSecs, t))}
               </p>
             </div>
 
@@ -83,7 +88,7 @@ export function ExportModal({ state, onCancel, onOpenFolder, onClose }: ExportMo
               disabled={state.isCancelling}
               className="inline-flex h-11 w-full cursor-pointer items-center justify-center rounded-xl bg-red-600 px-4 text-sm font-bold text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {state.isCancelling ? "Cancelando..." : "Cancelar"}
+              {state.isCancelling ? t.exportModal.cancelling : t.exportModal.cancel}
             </button>
           </div>
         )}
@@ -99,7 +104,7 @@ export function ExportModal({ state, onCancel, onOpenFolder, onClose }: ExportMo
                 id="export-modal-title"
                 className="text-xl font-bold text-slate-900 dark:text-slate-50"
               >
-                ¡Tu video está listo!
+                {t.exportModal.doneTitle}
               </h3>
               {state.outputPath && (
                 <p
@@ -111,7 +116,7 @@ export function ExportModal({ state, onCancel, onOpenFolder, onClose }: ExportMo
               )}
               {state.chaptersPath && (
                 <p className="text-sm leading-snug text-slate-600 dark:text-slate-300">
-                  También se guardó el archivo de capítulos para YouTube (.txt) en la misma carpeta.
+                  {t.exportModal.chaptersSavedNote}
                 </p>
               )}
             </div>
@@ -123,15 +128,15 @@ export function ExportModal({ state, onCancel, onOpenFolder, onClose }: ExportMo
                 className="inline-flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 text-base font-bold text-white shadow-sm transition-colors hover:bg-indigo-700 dark:bg-indigo-500 dark:hover:bg-indigo-600"
               >
                 <FolderOpen className="h-5 w-5" aria-hidden="true" />
-                <span>Abrir carpeta del video</span>
+                <span>{t.exportModal.openFolder}</span>
               </button>
 
               <button
                 type="button"
                 onClick={onClose}
-                className="inline-flex h-11 w-full cursor-pointer items-center justify-center rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                className="inline-flex h-11 w-full cursor-pointer items-center justify-center rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 dark:hover:text-white"
               >
-                Cerrar
+                {t.exportModal.close}
               </button>
             </div>
           </div>
@@ -148,10 +153,10 @@ export function ExportModal({ state, onCancel, onOpenFolder, onClose }: ExportMo
                 id="export-modal-title"
                 className="text-lg font-bold text-slate-900 dark:text-slate-50"
               >
-                Exportación cancelada
+                {t.exportModal.cancelledTitle}
               </h3>
               <p className="text-sm text-slate-600 dark:text-slate-300">
-                Se detuvo el proceso y no quedó ningún archivo incompleto.
+                {t.exportModal.cancelledBody}
               </p>
             </div>
 
@@ -160,7 +165,7 @@ export function ExportModal({ state, onCancel, onOpenFolder, onClose }: ExportMo
               onClick={onClose}
               className="inline-flex h-11 w-full cursor-pointer items-center justify-center rounded-xl bg-slate-900 px-4 text-sm font-semibold text-white transition-colors hover:bg-slate-800 dark:bg-slate-200 dark:text-slate-950 dark:hover:bg-white"
             >
-              Volver
+              {t.exportModal.back}
             </button>
           </div>
         )}
@@ -176,10 +181,10 @@ export function ExportModal({ state, onCancel, onOpenFolder, onClose }: ExportMo
                 id="export-modal-title"
                 className="text-lg font-bold text-slate-900 dark:text-slate-50"
               >
-                No se pudo crear el video
+                {t.exportModal.errorTitle}
               </h3>
               <p className="max-h-32 overflow-y-auto whitespace-pre-line rounded-xl bg-red-50 px-3.5 py-2.5 text-left text-sm text-red-900 dark:bg-red-950/50 dark:text-red-200">
-                {state.errorMessage || "Ocurrió un problema inesperado. Probá nuevamente."}
+                {state.errorMessage || t.exportModal.errorFallback}
               </p>
             </div>
 
@@ -188,7 +193,7 @@ export function ExportModal({ state, onCancel, onOpenFolder, onClose }: ExportMo
               onClick={onClose}
               className="inline-flex h-11 w-full cursor-pointer items-center justify-center rounded-xl bg-slate-900 px-4 text-sm font-semibold text-white transition-colors hover:bg-slate-800 dark:bg-slate-200 dark:text-slate-950 dark:hover:bg-white"
             >
-              Cerrar
+              {t.exportModal.close}
             </button>
           </div>
         )}

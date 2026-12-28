@@ -26,6 +26,7 @@ import {
   Upload,
 } from "lucide-react";
 import type { RefObject } from "react";
+import { useTranslation } from "../i18n";
 import type { AudioItem } from "../types/media";
 import { formatDuration } from "../utils/format";
 
@@ -61,6 +62,7 @@ function SortableAudioRow({
   onMoveDown,
   onRemove,
 }: SortableAudioRowProps) {
+  const { t } = useTranslation();
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: item.id,
   });
@@ -84,7 +86,7 @@ function SortableAudioRow({
         type="button"
         {...attributes}
         {...listeners}
-        aria-label={`Arrastrar para reordenar ${item.displayName}`}
+        aria-label={t.musicPanel.dragHandleAria(item.displayName)}
         className="flex h-10 w-8 shrink-0 cursor-grab items-center justify-center rounded-lg text-slate-500 hover:bg-slate-200/70 hover:text-slate-700 active:cursor-grabbing dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-200"
       >
         <GripVertical className="h-4 w-4" aria-hidden="true" />
@@ -111,7 +113,7 @@ function SortableAudioRow({
           type="button"
           onClick={onMoveUp}
           disabled={index === 0}
-          aria-label={`Subir ${item.displayName}`}
+          aria-label={t.musicPanel.moveUpAria(item.displayName)}
           className="flex h-10 w-9 cursor-pointer items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-200/80 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-white"
         >
           <ChevronUp className="h-4 w-4" aria-hidden="true" />
@@ -120,7 +122,7 @@ function SortableAudioRow({
           type="button"
           onClick={onMoveDown}
           disabled={index === total - 1}
-          aria-label={`Bajar ${item.displayName}`}
+          aria-label={t.musicPanel.moveDownAria(item.displayName)}
           className="flex h-10 w-9 cursor-pointer items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-200/80 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-white"
         >
           <ChevronDown className="h-4 w-4" aria-hidden="true" />
@@ -128,7 +130,7 @@ function SortableAudioRow({
         <button
           type="button"
           onClick={onRemove}
-          aria-label={`Quitar ${item.displayName}`}
+          aria-label={t.musicPanel.removeAria(item.displayName)}
           className="flex h-10 w-9 cursor-pointer items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-red-100 hover:text-red-700 dark:text-slate-400 dark:hover:bg-red-950/60 dark:hover:text-red-300"
         >
           <Trash2 className="h-4 w-4" aria-hidden="true" />
@@ -152,6 +154,7 @@ export function MusicPanel({
   onFileDragOverChange,
   onNativeFilesDrop,
 }: MusicPanelProps) {
+  const { t } = useTranslation();
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
@@ -190,7 +193,7 @@ export function MusicPanel({
           onNativeFilesDrop?.(e.dataTransfer.files);
         }
       }}
-      aria-label="Lista de canciones"
+      aria-label={t.musicPanel.listAria}
       className={`relative flex min-h-0 flex-col rounded-2xl border bg-white p-4 shadow-sm transition-all dark:bg-slate-900 ${
         isDragOver
           ? "border-pink-500 ring-2 ring-pink-500/30 dark:border-pink-400"
@@ -204,16 +207,16 @@ export function MusicPanel({
           </div>
           <div>
             <h2 className="text-base font-bold leading-tight text-slate-900 dark:text-slate-50">
-              Música
+              {t.musicPanel.title}
             </h2>
             <p className="text-sm text-slate-600 dark:text-slate-300">
-              {audios.length === 1 ? "1 canción" : `${audios.length} canciones`}
+              {t.musicPanel.count(audios.length)}
             </p>
           </div>
         </div>
 
         <span className="rounded-full bg-slate-100 px-3 py-1 text-sm font-semibold tabular-nums text-slate-800 dark:bg-slate-800 dark:text-slate-200">
-          Total: {formatDuration(totalDurationSecs)}
+          {t.musicPanel.total(formatDuration(totalDurationSecs))}
         </span>
       </div>
 
@@ -225,7 +228,7 @@ export function MusicPanel({
           className="inline-flex h-11 cursor-pointer items-center gap-2 rounded-xl border border-pink-200 bg-pink-50 px-3.5 text-sm font-semibold text-pink-800 transition-colors hover:bg-pink-100 disabled:cursor-not-allowed disabled:opacity-60 dark:border-pink-800/80 dark:bg-pink-950/50 dark:text-pink-200 dark:hover:bg-pink-900/60"
         >
           <Plus className="h-4 w-4" aria-hidden="true" />
-          <span>Agregar canciones</span>
+          <span>{t.musicPanel.addSongs}</span>
         </button>
 
         {audios.length > 0 && (
@@ -234,21 +237,21 @@ export function MusicPanel({
               type="button"
               onClick={onShuffle}
               disabled={audios.length < 2 || isLoading}
-              aria-label="Mezclar orden de canciones"
+              aria-label={t.musicPanel.shuffleAria}
               className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-xl px-3 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
             >
               <Shuffle className="h-4 w-4" aria-hidden="true" />
-              <span>Mezclar orden</span>
+              <span>{t.musicPanel.shuffle}</span>
             </button>
             <button
               type="button"
               onClick={onClear}
               disabled={isLoading}
-              aria-label="Quitar todas las canciones"
+              aria-label={t.musicPanel.clearAria}
               className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-xl px-2.5 text-sm font-medium text-slate-600 transition-colors hover:bg-red-50 hover:text-red-700 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-300 dark:hover:bg-red-950/60 dark:hover:text-red-300"
             >
               <Trash2 className="h-4 w-4" aria-hidden="true" />
-              <span>Limpiar</span>
+              <span>{t.musicPanel.clear}</span>
             </button>
           </div>
         )}
@@ -260,7 +263,7 @@ export function MusicPanel({
           className="mb-3 flex items-center gap-2.5 rounded-xl border border-pink-200 bg-pink-50 px-3.5 py-2.5 text-sm font-medium text-pink-800 dark:border-pink-800/70 dark:bg-pink-950/40 dark:text-pink-200"
         >
           <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
-          <span>Cargando canciones y duraciones...</span>
+          <span>{t.musicPanel.loading}</span>
         </div>
       )}
 
@@ -287,10 +290,10 @@ export function MusicPanel({
                 <Upload className="h-6 w-6" aria-hidden="true" />
               </div>
               <p className="text-base font-semibold text-slate-800 dark:text-slate-100">
-                Arrastrá tus canciones acá
+                {t.musicPanel.emptyTitle}
               </p>
               <p className="mt-1 max-w-xs text-sm text-slate-600 dark:text-slate-300">
-                O hacé clic en Agregar canciones para elegir la música de fondo.
+                {t.musicPanel.emptySubtitle}
               </p>
             </>
           )}
@@ -328,7 +331,7 @@ export function MusicPanel({
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center rounded-2xl bg-pink-50/90 backdrop-blur-[1px] dark:bg-pink-950/85">
           <Upload className="mb-2 h-8 w-8 text-pink-600 dark:text-pink-300" aria-hidden="true" />
           <p className="text-base font-bold text-pink-900 dark:text-pink-100">
-            Soltá las canciones para agregarlas
+            {t.musicPanel.dropOverlay}
           </p>
         </div>
       )}

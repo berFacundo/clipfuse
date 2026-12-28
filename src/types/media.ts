@@ -72,8 +72,49 @@ export interface AudioItem {
   durationSecs: number;
 }
 
+import type { LanguageId } from "../i18n";
+
 export type ThemeId = "light" | "dark";
 export type StartupBehavior = "resume" | "fresh";
+
+export interface AppBuildInfo {
+  name: string;
+  version: string;
+  os: string;
+  arch: string;
+}
+
+export type UpdateStatus =
+  | "upToDate"
+  | "updateAvailable"
+  | "noReleases"
+  | "offline"
+  | "rateLimited"
+  | "error";
+
+export interface UpdateCheckResult {
+  status: UpdateStatus;
+  currentVersion: string;
+  latestVersion?: string | null;
+  releaseName?: string | null;
+  releaseUrl?: string | null;
+  releaseNotes?: string | null;
+  assetName?: string | null;
+  assetUrl?: string | null;
+  assetSize?: number | null;
+  downloadedPath?: string | null;
+}
+
+export interface UpdateDownloadProgress {
+  downloadedBytes: number;
+  totalBytes?: number | null;
+  percent?: number | null;
+}
+
+export interface DownloadedUpdate {
+  filePath: string;
+  fileName: string;
+}
 
 export type DurationMode = "loopVideos" | "cutMusic";
 export type TransitionType = "fade" | "fadeBlack" | "slide" | "none";
@@ -112,9 +153,11 @@ export interface RenderProfile {
 }
 
 export interface AppSettings extends RenderProfileConfig {
+  language: LanguageId;
   theme: ThemeId;
   advancedMode: boolean;
   startupBehavior: StartupBehavior;
+  autoDownloadUpdates: boolean;
   activeProfileId: string | null;
 }
 

@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { RotateCcw } from "lucide-react";
+import { useTranslation } from "../i18n";
 
 interface ConfirmResetModalProps {
   open: boolean;
@@ -16,6 +17,8 @@ export function ConfirmResetModal({
   onConfirm,
   onCancel,
 }: ConfirmResetModalProps) {
+  const { t } = useTranslation();
+
   useEffect(() => {
     if (!open) {
       return;
@@ -43,7 +46,7 @@ export function ConfirmResetModal({
           onCancel();
         }
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm"
     >
       <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-700 dark:bg-slate-900">
         <div className="flex items-start gap-3.5">
@@ -55,12 +58,10 @@ export function ConfirmResetModal({
               id="confirm-reset-title"
               className="text-lg font-bold text-slate-900 dark:text-slate-50"
             >
-              ¿Empezar un proyecto nuevo?
+              {t.resetModal.title}
             </h2>
             <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-              Se van a quitar {videoCount === 1 ? "1 video" : `${videoCount} videos`} y{" "}
-              {audioCount === 1 ? "1 canción" : `${audioCount} canciones`} de las listas. Tus
-              archivos originales no se borran.
+              {t.resetModal.body(videoCount, audioCount)}
             </p>
           </div>
         </div>
@@ -71,14 +72,14 @@ export function ConfirmResetModal({
             onClick={onCancel}
             className="inline-flex h-11 cursor-pointer items-center justify-center rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-800 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700 dark:hover:text-white"
           >
-            Cancelar
+            {t.resetModal.cancel}
           </button>
           <button
             type="button"
             onClick={onConfirm}
             className="inline-flex h-11 cursor-pointer items-center justify-center rounded-xl bg-red-600 px-4 text-sm font-bold text-white transition-colors hover:bg-red-700 dark:bg-red-600 dark:hover:bg-red-500"
           >
-            Empezar de cero
+            {t.resetModal.confirm}
           </button>
         </div>
       </div>

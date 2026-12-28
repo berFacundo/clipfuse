@@ -1,4 +1,5 @@
 mod ffmpeg;
+mod updater;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -18,6 +19,10 @@ pub fn run() {
             ffmpeg::detect_encoder,
             ffmpeg::export_video,
             ffmpeg::cancel_export,
+            updater::get_app_info,
+            updater::check_for_updates,
+            updater::download_and_prepare_update,
+            updater::install_downloaded_update,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -27,6 +27,7 @@ import {
   Upload,
 } from "lucide-react";
 import type { RefObject } from "react";
+import { useTranslation } from "../i18n";
 import type { VideoItem } from "../types/media";
 import { formatDuration } from "../utils/format";
 
@@ -63,6 +64,7 @@ function SortableVideoRow({
   onMoveDown,
   onRemove,
 }: SortableVideoRowProps) {
+  const { t } = useTranslation();
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: item.id,
   });
@@ -86,7 +88,7 @@ function SortableVideoRow({
         type="button"
         {...attributes}
         {...listeners}
-        aria-label={`Arrastrar para reordenar ${item.fileName}`}
+        aria-label={t.videoPanel.dragHandleAria(item.fileName)}
         className="flex h-10 w-8 shrink-0 cursor-grab items-center justify-center rounded-lg text-slate-500 hover:bg-slate-200/70 hover:text-slate-700 active:cursor-grabbing dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-200"
       >
         <GripVertical className="h-4 w-4" aria-hidden="true" />
@@ -96,7 +98,7 @@ function SortableVideoRow({
         {item.thumbnailUrl ? (
           <img
             src={item.thumbnailUrl}
-            alt={`Vista previa de ${item.fileName}`}
+            alt={t.videoPanel.previewAlt(item.fileName)}
             className="h-full w-full object-cover"
             draggable={false}
           />
@@ -124,7 +126,7 @@ function SortableVideoRow({
           type="button"
           onClick={onMoveUp}
           disabled={index === 0}
-          aria-label={`Subir ${item.fileName}`}
+          aria-label={t.videoPanel.moveUpAria(item.fileName)}
           className="flex h-10 w-9 cursor-pointer items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-200/80 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-white"
         >
           <ChevronUp className="h-4 w-4" aria-hidden="true" />
@@ -133,7 +135,7 @@ function SortableVideoRow({
           type="button"
           onClick={onMoveDown}
           disabled={index === total - 1}
-          aria-label={`Bajar ${item.fileName}`}
+          aria-label={t.videoPanel.moveDownAria(item.fileName)}
           className="flex h-10 w-9 cursor-pointer items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-200/80 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-white"
         >
           <ChevronDown className="h-4 w-4" aria-hidden="true" />
@@ -141,7 +143,7 @@ function SortableVideoRow({
         <button
           type="button"
           onClick={onRemove}
-          aria-label={`Quitar ${item.fileName}`}
+          aria-label={t.videoPanel.removeAria(item.fileName)}
           className="flex h-10 w-9 cursor-pointer items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-red-100 hover:text-red-700 dark:text-slate-400 dark:hover:bg-red-950/60 dark:hover:text-red-300"
         >
           <Trash2 className="h-4 w-4" aria-hidden="true" />
@@ -166,6 +168,7 @@ export function VideoPanel({
   onFileDragOverChange,
   onNativeFilesDrop,
 }: VideoPanelProps) {
+  const { t } = useTranslation();
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
@@ -204,7 +207,7 @@ export function VideoPanel({
           onNativeFilesDrop?.(e.dataTransfer.files);
         }
       }}
-      aria-label="Lista de videos"
+      aria-label={t.videoPanel.listAria}
       className={`relative flex min-h-0 flex-col rounded-2xl border bg-white p-4 shadow-sm transition-all dark:bg-slate-900 ${
         isDragOver
           ? "border-indigo-500 ring-2 ring-indigo-500/30 dark:border-indigo-400"
@@ -218,16 +221,16 @@ export function VideoPanel({
           </div>
           <div>
             <h2 className="text-base font-bold leading-tight text-slate-900 dark:text-slate-50">
-              Videos
+              {t.videoPanel.title}
             </h2>
             <p className="text-sm text-slate-600 dark:text-slate-300">
-              {videos.length === 1 ? "1 video" : `${videos.length} videos`}
+              {t.videoPanel.count(videos.length)}
             </p>
           </div>
         </div>
 
         <span className="rounded-full bg-slate-100 px-3 py-1 text-sm font-semibold tabular-nums text-slate-800 dark:bg-slate-800 dark:text-slate-200">
-          Total: {formatDuration(totalDurationSecs)}
+          {t.videoPanel.total(formatDuration(totalDurationSecs))}
         </span>
       </div>
 
@@ -239,7 +242,7 @@ export function VideoPanel({
           className="inline-flex h-11 cursor-pointer items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 text-sm font-semibold text-indigo-800 transition-colors hover:bg-indigo-100 disabled:cursor-not-allowed disabled:opacity-60 dark:border-indigo-800/80 dark:bg-indigo-950/50 dark:text-indigo-200 dark:hover:bg-indigo-900/60"
         >
           <Plus className="h-4 w-4" aria-hidden="true" />
-          <span>Agregar videos</span>
+          <span>{t.videoPanel.addVideos}</span>
         </button>
 
         <button
@@ -249,7 +252,7 @@ export function VideoPanel({
           className="inline-flex h-11 cursor-pointer items-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
         >
           <FolderPlus className="h-4 w-4" aria-hidden="true" />
-          <span>Agregar carpeta</span>
+          <span>{t.videoPanel.addFolder}</span>
         </button>
 
         {videos.length > 0 && (
@@ -258,21 +261,21 @@ export function VideoPanel({
               type="button"
               onClick={onShuffle}
               disabled={videos.length < 2 || isLoading}
-              aria-label="Mezclar orden de videos"
+              aria-label={t.videoPanel.shuffleAria}
               className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-xl px-3 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
             >
               <Shuffle className="h-4 w-4" aria-hidden="true" />
-              <span>Mezclar orden</span>
+              <span>{t.videoPanel.shuffle}</span>
             </button>
             <button
               type="button"
               onClick={onClear}
               disabled={isLoading}
-              aria-label="Quitar todos los videos"
-              className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-xl px-2.5 text-sm font-medium text-slate-600 transition-colors hover:bg-red-50 hover:text-red-700 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-300 dark:hover:bg-red-950/50 dark:hover:text-red-300"
+              aria-label={t.videoPanel.clearAria}
+              className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-xl px-2.5 text-sm font-medium text-slate-600 transition-colors hover:bg-red-50 hover:text-red-700 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-300 dark:hover:bg-red-950/60 dark:hover:text-red-300"
             >
               <Trash2 className="h-4 w-4" aria-hidden="true" />
-              <span>Limpiar</span>
+              <span>{t.videoPanel.clear}</span>
             </button>
           </div>
         )}
@@ -284,7 +287,7 @@ export function VideoPanel({
           className="mb-3 flex items-center gap-2.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2.5 text-sm font-medium text-indigo-800 dark:border-indigo-800/70 dark:bg-indigo-950/40 dark:text-indigo-200"
         >
           <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
-          <span>Cargando videos y miniaturas...</span>
+          <span>{t.videoPanel.loading}</span>
         </div>
       )}
 
@@ -311,10 +314,10 @@ export function VideoPanel({
                 <Upload className="h-6 w-6" aria-hidden="true" />
               </div>
               <p className="text-base font-semibold text-slate-800 dark:text-slate-100">
-                Arrastrá tus videos acá
+                {t.videoPanel.emptyTitle}
               </p>
               <p className="mt-1 max-w-xs text-sm text-slate-600 dark:text-slate-300">
-                O usá los botones de arriba para elegir archivos sueltos o una carpeta completa.
+                {t.videoPanel.emptySubtitle}
               </p>
             </>
           )}
@@ -352,7 +355,7 @@ export function VideoPanel({
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center rounded-2xl bg-indigo-50/90 backdrop-blur-[1px] dark:bg-indigo-950/85">
           <Upload className="mb-2 h-8 w-8 text-indigo-600 dark:text-indigo-300" aria-hidden="true" />
           <p className="text-base font-bold text-indigo-900 dark:text-indigo-100">
-            Soltá los videos para agregarlos
+            {t.videoPanel.dropOverlay}
           </p>
         </div>
       )}

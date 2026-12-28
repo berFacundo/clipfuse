@@ -73,3 +73,14 @@ Live checklist updated at the end of every phase.
 - [x] Add **Profiles dropdown** (`ProfilesDropdown.tsx`) next to **"Opciones"** with 3 protected built-in presets + custom profile save/update/delete (`clipfuse.profiles.v1`)
 - [x] Add **"Mezclar orden"** (shuffle) button to `MusicPanel.tsx` matching `VideoPanel.tsx`
 - [x] Extend Rust `ExportRequest` & engine (`src-tauri/src/ffmpeg.rs`) with custom resolution, FPS, encoder override (safe fallback to `libx264`), CRF/preset, audio bitrate, and crossfade duration + unit & real FFmpeg tests (14 passing)
+
+---
+
+## Split-Pane Settings Overlay, Full Bilingual i18n (ES/EN) & GitHub Updater
+- [x] Build strictly typed bilingual i18n layer (`src/i18n/es.ts`, `src/i18n/en.ts`, `src/i18n/index.ts`, `src/i18n/errorCodes.ts`) with compile-time key parity
+- [x] Convert all user-facing Rust errors in `ffmpeg.rs` to structured `ERR_*` codes translated by active language
+- [x] Translate 100% of UI components, built-in profile labels, dialogs, notices, ETA/plural formatters, and settings search keywords
+- [x] Redesign `SettingsModal.tsx` into spacious RustyFiles-style split-pane overlay (`backdrop-blur-md bg-black/50`, live search, left nav pill + accent bar, reset-page rows)
+- [x] Create modular `src/components/settings/` architecture (`SettingRow.tsx`, `CollapsibleSettingRow.tsx`, `settingsConfig.ts`, `AboutSection.tsx`)
+- [x] Implement About section (brand hero, version/OS copy card, GitHub Releases updater + auto-download toggle, What's new notes, Star/Report bug pre-filled, FFmpeg/Tauri/Lucide links, collapsible third-party libraries)
+- [x] Implement native Rust updater (`src-tauri/src/updater.rs` using `reqwest` + `rustls-tls`), enable `opener:allow-open-url`, and add 3 updater unit tests (17 total passing)

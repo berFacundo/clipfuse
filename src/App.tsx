@@ -13,8 +13,12 @@ import {
 } from "./constants/profiles";
 import { useProfiles } from "./hooks/useProfiles";
 import { useSettings } from "./hooks/useSettings";
+import { I18nProvider, useTranslation } from "./i18n";
+import { translateBackendError } from "./i18n/errorCodes";
 import {
   cancelExport,
+  checkForUpdates,
+  downloadAndPrepareUpdate,
   inspectAudios,
   inspectVideos,
   isTauriRuntime,
@@ -33,10 +37,13 @@ import {
 } from "./services/tauriBridge";
 import {
   INITIAL_EXPORT_MODAL_STATE,
+  type AppSettings,
   type AudioItem,
   type ExportModalState,
   type MediaInfo,
+  type QualityPreset,
   type RenderProfile,
+  type UpdateCheckResult,
   type VideoItem,
 } from "./types/media";
 import {
@@ -92,25 +99,36 @@ function pointInsideElement(
   return cssX >= rect.left && cssX <= rect.right && cssY >= rect.top && cssY <= rect.bottom;
 }
 
-function extractFriendlyError(err: unknown, fallback: string): string {
-  if (typeof err === "string" && err.trim().length > 0) {
-    return err.trim();
-  }
-  if (err instanceof Error && err.message.trim().length > 0) {
-    return err.message.trim();
-  }
-  return fallback;
+interface ClipFuseWorkspaceProps {
+  settings: AppSettings;
+  updateSetting: <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => void;
+  selectSimpleQuality: (quality: QualityPreset) => void;
+  applyProfileConfig: (profileId: string, config: RenderProfile["config"]) => void;
+  resetGeneralSettings: () => void;
+  resetAppearanceSettings: () => void;
+  resetRenderingSettings: () => void;
 }
 
-export default function App() {
-  const { settings, updateSetting, selectSimpleQuality, applyProfileConfig } =
-    useSettings();
+function ClipFuseWorkspace({
+  settings,
+  updateSetting,
+  selectSimpleQuality,
+  applyProfileConfig,
+  resetGeneralSettings,
+  resetAppearanceSettings,
+  resetRenderingSettings,
+}: ClipFuseWorkspaceProps) {
+  const { t } = useTranslation();
+  const tRef = useRef(t);
+  tRef.current = t;
+
   const { profiles, saveNewProfile, updateCustomProfile, deleteCustomProfile } =
     useProfiles();
 
   const videoPanelRef = useRef<HTMLElement | null>(null);
   const musicPanelRef = useRef<HTMLElement | null>(null);
   const sessionRestoredRef = useRef(false);
+  const updateCheckedRef = useRef(false);
 
   const [videos, setVideos] = useState<VideoItem[]>([]);
   const [audios, setAudios] = useState<AudioItem[]>([]);
@@ -124,6 +142,9 @@ export default function App() {
   const [notice, setNotice] = useState<string | null>(null);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const [backgroundUpdate, setBackgroundUpdate] = useState<UpdateCheckResult | null>(
+    null
+  );
 
   const totalVideoSecs = useMemo(
     () =>
@@ -157,16 +178,20 @@ export default function App() {
           setVideos((prev) => [...prev, ...result.items.map(toVideoItem)]);
         }
         if (result.errors.length > 0) {
+          const curT = tRef.current;
           showNotice(
             result.errors.length === 1
-              ? result.errors[0].message
-              : `No se pudieron agregar ${result.errors.length} videos porque están dañados o no son compatibles.`
+              ? translateBackendError(
+                  result.errors[0].message,
+                  curT,
+                  curT.errors.exportFailed
+                )
+              : curT.notices.failedVideosCount(result.errors.length)
           );
         }
       } catch (err) {
-        showNotice(
-          extractFriendlyError(err, "No se pudieron cargar los videos seleccionados.")
-        );
+        const curT = tRef.current;
+        showNotice(translateBackendError(err, curT, curT.errors.exportFailed));
       } finally {
         setLoadingVideos(false);
       }
@@ -187,16 +212,20 @@ export default function App() {
           setAudios((prev) => [...prev, ...result.items.map(toAudioItem)]);
         }
         if (result.errors.length > 0) {
+          const curT = tRef.current;
           showNotice(
             result.errors.length === 1
-              ? result.errors[0].message
-              : `No se pudieron agregar ${result.errors.length} canciones porque están dañadas o no son compatibles.`
+              ? translateBackendError(
+                  result.errors[0].message,
+                  curT,
+                  curT.errors.exportFailed
+                )
+              : curT.notices.failedAudiosCount(result.errors.length)
           );
         }
       } catch (err) {
-        showNotice(
-          extractFriendlyError(err, "No se pudieron cargar las canciones seleccionadas.")
-        );
+        const curT = tRef.current;
+        showNotice(translateBackendError(err, curT, curT.errors.exportFailed));
       } finally {
         setLoadingAudios(false);
       }
@@ -204,7 +233,7 @@ export default function App() {
     [showNotice]
   );
 
-  // Restore saved session on launch if "Continuar donde lo dejé" is active
+  // Restore saved session on launch if startupBehavior is "resume"
   useEffect(() => {
     if (sessionRestoredRef.current) {
       return;
@@ -215,7 +244,6 @@ export default function App() {
       clearSavedSession();
       return;
     }
-
     if (!isTauriRuntime()) {
       return;
     }
@@ -264,20 +292,57 @@ export default function App() {
       }
 
       if (!cancelled && skippedCount > 0) {
-        showNotice(
-          skippedCount === 1
-            ? "Se restauró tu sesión anterior (se omitió 1 archivo que ya no estaba disponible)."
-            : `Se restauró tu sesión anterior (se omitieron ${skippedCount} archivos que ya no estaban disponibles).`
-        );
+        showNotice(tRef.current.notices.sessionRestoredSkipped(skippedCount));
       }
     })();
 
     return () => {
       cancelled = true;
     };
-    // Run once on startup using initial startupBehavior
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Silent background update check & auto-download on startup
+  useEffect(() => {
+    if (updateCheckedRef.current || !settings.autoDownloadUpdates || !isTauriRuntime()) {
+      return;
+    }
+    updateCheckedRef.current = true;
+
+    let cancelled = false;
+    void (async () => {
+      try {
+        const result = await checkForUpdates();
+        if (cancelled) return;
+        setBackgroundUpdate(result);
+
+        if (
+          result.status === "updateAvailable" &&
+          !result.downloadedPath &&
+          result.assetUrl &&
+          result.assetName
+        ) {
+          const downloaded = await downloadAndPrepareUpdate(
+            result.assetUrl,
+            result.assetName,
+            false
+          );
+          if (!cancelled) {
+            setBackgroundUpdate({
+              ...result,
+              downloadedPath: downloaded.filePath,
+            });
+          }
+        }
+      } catch {
+        // Silent background check never disrupts the user
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [settings.autoDownloadUpdates]);
 
   // Persist current session whenever lists or startupBehavior change
   useEffect(() => {
@@ -300,9 +365,7 @@ export default function App() {
       return;
     }
 
-    warmUpEncoder().catch(() => {
-      // Safe silent fallback handled inside Rust backend
-    });
+    warmUpEncoder().catch(() => {});
 
     let disposed = false;
     let unlistenProgress: (() => void) | undefined;
@@ -381,21 +444,15 @@ export default function App() {
             }
             await Promise.all(tasks);
 
+            const curT = tRef.current;
             if (resolved.videoPaths.length === 0 && resolved.audioPaths.length === 0) {
-              showNotice(
-                "No se encontraron videos ni canciones compatibles en lo que arrastraste."
-              );
+              showNotice(curT.notices.noCompatibleDropped);
             } else if (resolved.unsupportedCount > 0) {
-              showNotice(
-                resolved.unsupportedCount === 1
-                  ? "Se omitió 1 archivo que no es compatible."
-                  : `Se omitieron ${resolved.unsupportedCount} archivos que no son compatibles.`
-              );
+              showNotice(curT.notices.unsupportedSkipped(resolved.unsupportedCount));
             }
           } catch (err) {
-            showNotice(
-              extractFriendlyError(err, "No se pudieron procesar los archivos arrastrados.")
-            );
+            const curT = tRef.current;
+            showNotice(translateBackendError(err, curT, curT.errors.exportFailed));
           }
         })();
       }
@@ -418,50 +475,50 @@ export default function App() {
 
   const handleAddVideos = useCallback(async () => {
     if (!isTauriRuntime()) {
-      showNotice("Abrí ClipFuse como aplicación de escritorio para elegir archivos.");
+      showNotice(t.notices.desktopRequiredFiles);
       return;
     }
     try {
-      const paths = await pickVideoFiles();
+      const paths = await pickVideoFiles(t.dialogs.selectVideos, t.dialogs.videosFilter);
       await ingestVideoPaths(paths);
     } catch (err) {
-      showNotice(extractFriendlyError(err, "No se pudo abrir el selector de videos."));
+      showNotice(translateBackendError(err, t, t.errors.folderOpenFailed));
     }
-  }, [ingestVideoPaths, showNotice]);
+  }, [ingestVideoPaths, showNotice, t]);
 
   const handleAddVideoFolder = useCallback(async () => {
     if (!isTauriRuntime()) {
-      showNotice("Abrí ClipFuse como aplicación de escritorio para elegir una carpeta.");
+      showNotice(t.notices.desktopRequiredFolder);
       return;
     }
     try {
-      const folder = await pickVideoFolder();
+      const folder = await pickVideoFolder(t.dialogs.selectVideoFolder);
       if (!folder) {
         return;
       }
       const paths = await scanMediaFolder(folder, "video");
       if (paths.length === 0) {
-        showNotice("No se encontraron videos compatibles en la carpeta seleccionada.");
+        showNotice(t.notices.noVideosInFolder);
         return;
       }
       await ingestVideoPaths(paths);
     } catch (err) {
-      showNotice(extractFriendlyError(err, "No se pudo leer la carpeta seleccionada."));
+      showNotice(translateBackendError(err, t, t.errors.folderOpenFailed));
     }
-  }, [ingestVideoPaths, showNotice]);
+  }, [ingestVideoPaths, showNotice, t]);
 
   const handleAddAudios = useCallback(async () => {
     if (!isTauriRuntime()) {
-      showNotice("Abrí ClipFuse como aplicación de escritorio para elegir canciones.");
+      showNotice(t.notices.desktopRequiredSongs);
       return;
     }
     try {
-      const paths = await pickAudioFiles();
+      const paths = await pickAudioFiles(t.dialogs.selectSongs, t.dialogs.songsFilter);
       await ingestAudioPaths(paths);
     } catch (err) {
-      showNotice(extractFriendlyError(err, "No se pudo abrir el selector de canciones."));
+      showNotice(translateBackendError(err, t, t.errors.folderOpenFailed));
     }
-  }, [ingestAudioPaths, showNotice]);
+  }, [ingestAudioPaths, showNotice, t]);
 
   const handleShuffleVideos = useCallback(() => {
     setVideos((prev) => shuffleArray(prev));
@@ -550,12 +607,16 @@ export default function App() {
       return;
     }
     if (!isTauriRuntime()) {
-      showNotice("Abrí ClipFuse como aplicación de escritorio para exportar el video.");
+      showNotice(t.notices.desktopRequiredExport);
       return;
     }
 
     try {
-      const outputPath = await pickOutputFilePath("ClipFuse_video.mp4");
+      const outputPath = await pickOutputFilePath(
+        t.dialogs.saveVideoTitle,
+        t.dialogs.mp4Filter,
+        t.dialogs.defaultOutputName
+      );
       if (!outputPath) {
         return;
       }
@@ -627,10 +688,7 @@ export default function App() {
         ...prev,
         stage: "error",
         isCancelling: false,
-        errorMessage: extractFriendlyError(
-          err,
-          "No se pudo terminar de crear el video. Probá nuevamente."
-        ),
+        errorMessage: translateBackendError(err, t, t.exportModal.errorFallback),
       }));
     }
   }, [
@@ -638,6 +696,7 @@ export default function App() {
     isExporting,
     settings,
     showNotice,
+    t,
     totalAudioSecs,
     totalVideoSecs,
     videos,
@@ -659,11 +718,9 @@ export default function App() {
     try {
       await revealInExplorer(exportState.outputPath);
     } catch (err) {
-      showNotice(
-        extractFriendlyError(err, "No se pudo abrir la carpeta del video.")
-      );
+      showNotice(translateBackendError(err, t, t.notices.openFolderFailed));
     }
-  }, [exportState.outputPath, showNotice]);
+  }, [exportState.outputPath, showNotice, t]);
 
   const handleCloseExportModal = useCallback(() => {
     setExportState(INITIAL_EXPORT_MODAL_STATE);
@@ -693,7 +750,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setNotice(null)}
-            aria-label="Cerrar aviso"
+            aria-label={t.notices.closeNoticeAria}
             className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-amber-800 hover:bg-amber-100 dark:text-amber-200 dark:hover:bg-amber-900/60"
           >
             <X className="h-4 w-4" aria-hidden="true" />
@@ -752,6 +809,11 @@ export default function App() {
         open={settingsModalOpen}
         settings={settings}
         onUpdateSetting={updateSetting}
+        onResetGeneral={resetGeneralSettings}
+        onResetAppearance={resetAppearanceSettings}
+        onResetRendering={resetRenderingSettings}
+        onNotify={showNotice}
+        initialUpdateCheck={backgroundUpdate}
         onClose={() => setSettingsModalOpen(false)}
       />
 
@@ -770,5 +832,31 @@ export default function App() {
         onClose={handleCloseExportModal}
       />
     </div>
+  );
+}
+
+export default function App() {
+  const {
+    settings,
+    updateSetting,
+    selectSimpleQuality,
+    applyProfileConfig,
+    resetGeneralSettings,
+    resetAppearanceSettings,
+    resetRenderingSettings,
+  } = useSettings();
+
+  return (
+    <I18nProvider language={settings.language}>
+      <ClipFuseWorkspace
+        settings={settings}
+        updateSetting={updateSetting}
+        selectSimpleQuality={selectSimpleQuality}
+        applyProfileConfig={applyProfileConfig}
+        resetGeneralSettings={resetGeneralSettings}
+        resetAppearanceSettings={resetAppearanceSettings}
+        resetRenderingSettings={resetRenderingSettings}
+      />
+    </I18nProvider>
   );
 }
